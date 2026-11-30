@@ -136,6 +136,20 @@ reins link connect --dir /mnt/shared/reins-link --code <配对码>  # 第二台�
 
 配对码里有这对机器的密钥，只能用一次，请自己转给对方。之后目录里的每个文件都带这个密钥的签名，没有密钥的人放进来的文件不会被读取。目录里的消息正文是明文，所以只用在所有能读这个目录的账号都是你自己的时候。两边要用同一个系统账号（同一个 uid）访问它。
 
+**从镜像自动入网**：一个镜像在多台机器上启动，每个容器自己入网、自己起名，不用逐台配对。在一台长期运行、能看到共享目录的机器上开一个入网码：
+
+```bash
+reins link connect --dir /mnt/shared/reins-link --standing
+```
+
+在做镜像的容器里运行一次，然后 commit：
+
+```bash
+reins link connect --dir /mnt/shared/reins-link --code <入网码> --on-start --as 'gpu-{n}'
+```
+
+这个容器从此是模板，自己不入网。镜像每在一台机器上启动一次，就作为新机器入网，依次叫 `gpu-1`、`gpu-2`……重启、或 `~/.reins` 在持久卷上的重建，名字都不变。启动时可以用环境变量改：`REINS_NODE_NAME`（这一台的名字或规则，`{host}` 是主机名）、`REINS_LINK_CODE`（入网码，这样镜像里就不含它）、`REINS_LINK_DIR`（这台机器上共享目录的路径）。容器要以和主机相同的 uid 运行，daemon 要随容器启动（前台 `reins daemon`）。入网码就是凭证，镜像不要公开；再运行一次 `--standing` 换新码，`reins link remove --standing` 停用。入网的机器只和主机互发消息。
+
 **查看和解除：**
 
 ```bash
@@ -165,7 +179,8 @@ reins bridge telegram --name sec --token-file ~/secrets/tg-bot --to secretary
 
 - 你在 Reins 里的地址是 `me@sec`（`--as` 可改名字），会话用 `reins send me@sec -m "..."` 给你发消息，用 `reins reply` 回复你发来的那条。
 - 你在 Telegram 里“回复”机器人的某条消息，就接在那条消息的对话后面。
-- 长消息自动分成几条；目前只转发文字。
+- 长消息自动分成几条。
+- **图片和文件：** 你发给机器人的照片和文件（最大 20 MB）保存到本机，消息里附上它们的路径，Agent 直接读取。会话用 `--attach` 发图片或文件给你（最大 50 MB，可重复写）：`reins send me@sec -m "今天的损失曲线" --attach plots/loss.png`，图片在 Telegram 里直接显示，其他按文件发送。语音、视频、贴纸暂不转发。`--attach` 只能发给机器人，会话之间请用 `--ref path:...`。附件和消息一起按保留期清理。
 - 一个机器人对应一个会话，想接几个会话就建几个机器人。同一个机器人同一时间只能有一个程序在收消息，所以交给 Reins 的机器人不要再同时给 Claude Code 的 Telegram 插件用。
 - 不想让它的消息拉起会话，加 `--wake never`。
 - `reins bridge list` 显示每个机器人、绑定的会话和连接状态；连不上时说明原因（令牌失效、被别的程序占着、网络或代理）。`reins bridge remove sec` 删除。

@@ -152,6 +152,28 @@ reins link remove gpu1     # unpair; the other machine is told
 - **A broken link says why.** Sending to a machine that cannot be reached, `reins send` says at once since when, the likely cause and what to do (for example "nothing answers SSH there; is the machine up and its sshd running?"). The message waits in the outbox and goes by itself once the machine is back. `reins link list`, `reins status` and `reins doctor` show the same diagnosis.
 
 
+## From Telegram
+
+Connect a Telegram bot to a session and what you send the bot on your phone reaches that session, starting it if it is closed; the session can send its reports straight to your Telegram too. It works the same for Claude Code, Codex, Pi and Antigravity, with no harness channel feature needed.
+
+```bash
+reins bridge telegram --name sec --token-file ~/secrets/tg-bot --to secretary
+```
+
+The command prints a line `/pair <code>`; send it to the bot in a private Telegram chat within 10 minutes. From then on the bot listens only to that chat: anyone else is ignored and not answered, with an alert left for you.
+
+- You are `me@sec` in Reins (`--as` picks another name). The session writes to you with `reins send me@sec -m "..."` and answers what you sent with `reins reply`.
+- Replying in Telegram to one of the bot's messages continues that message's thread.
+- Long messages go in parts; only text is passed on for now.
+- One bot reaches one session; make one bot per session. Only one program at a time can receive a bot's messages, so do not also use a bot given to Reins with Claude Code's Telegram plugin.
+- Add `--wake never` if its messages should not start a closed session.
+- `reins bridge list` shows each bot, its session and its connection; when it cannot get through it says why (token not valid, another program receiving, network or proxy). `reins bridge remove sec` removes it.
+- If this machine needs a proxy for Telegram, the Reins service uses the one in `service-proxy.env`.
+
+If your Telegram account were stolen, the thief could write to your agents as you; what an agent may do is still decided by its own session's permissions.
+
+## Security
+
 **Message text is not a user instruction.** It is kept in a separate file and marked as written by another agent or a script. Subjects and names are validated, and the text cannot pose as Reins or forge an ACK command.
 
 Marking lowers the risk, but it cannot guarantee a model will not comply. If a session runs without approvals and also takes messages from other agents, weigh that risk yourself.

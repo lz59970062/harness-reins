@@ -135,7 +135,21 @@ reins link connect --dir /mnt/shared/reins-link --code <code>  # second machine,
 
 The pairing code holds the pair's key and works once; pass it on yourself. From then on every file in the directory is signed with that key, and a file anyone else puts there is never read. Message text in the directory is not encrypted, so use it only when every account that can read the directory is yours. Both machines must use the same OS account (the same uid) for it.
 
-**See and undo:**
+**Join from an image** when one image starts on many machines: each container joins and names itself, with no pairing one by one. On a machine that runs for good and sees the shared directory, open a join code:
+
+```bash
+reins link connect --dir /mnt/shared/reins-link --standing
+```
+
+In the container you make the image from, run this once, then commit it:
+
+```bash
+reins link connect --dir /mnt/shared/reins-link --code <join code> --on-start --as 'gpu-{n}'
+```
+
+That container is now a template and does not join itself. Each time the image starts on a machine, it joins as a new machine: `gpu-1`, `gpu-2` and so on. A restart, or a new container on the same `~/.reins` volume, keeps the name. Environment variables change things at start: `REINS_NODE_NAME` (this machine's name or rule; `{host}` is its host name), `REINS_LINK_CODE` (the join code, so the image does not hold it) and `REINS_LINK_DIR` (the shared directory's path on this machine). Run the containers with the main machine's uid, and start the daemon with the container (`reins daemon` in the foreground). The join code is a credential: keep the image private. Run `--standing` again for a new code; `reins link remove --standing` ends it. Machines that join this way message the main machine only.
+
+**See and remove:**
 
 ```bash
 reins link list            # paired machines, their sessions, last contact and errors
@@ -164,7 +178,8 @@ The command prints a line `/pair <code>`; send it to the bot in a private Telegr
 
 - You are `me@sec` in Reins (`--as` picks another name). The session writes to you with `reins send me@sec -m "..."` and answers what you sent with `reins reply`.
 - Replying in Telegram to one of the bot's messages continues that message's thread.
-- Long messages go in parts; only text is passed on for now.
+- Long messages go in parts.
+- **Photos and files:** what you send the bot (up to 20 MB) is saved on this machine and the message names its path, so the agent reads it directly. The session sends you a picture or a file with `--attach` (up to 50 MB, repeatable): `reins send me@sec -m "today's loss curve" --attach plots/loss.png`; pictures show in the chat, anything else goes as a file. Voice, video and stickers are not passed on yet. `--attach` reaches only a bot; between sessions use `--ref path:...`. Attachments are removed with their messages.
 - One bot reaches one session; make one bot per session. Only one program at a time can receive a bot's messages, so do not also use a bot given to Reins with Claude Code's Telegram plugin.
 - Add `--wake never` if its messages should not start a closed session.
 - `reins bridge list` shows each bot, its session and its connection; when it cannot get through it says why (token not valid, another program receiving, network or proxy). `reins bridge remove sec` removes it.

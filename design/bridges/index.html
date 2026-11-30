@@ -1,0 +1,1632 @@
+
+<!doctype html>
+<html lang="zh" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="长任务结束后，让 Agent 回到原会话继续工作。">
+      
+      
+      
+        <link rel="canonical" href="https://lz59970062.github.io/harness-reins/design/bridges/">
+      
+      
+      
+      
+      <link rel="icon" href="../../assets/logo.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.6.23">
+    
+    
+      
+        <title>Reins Bridge：把会话接到聊天软件 - Harness Reins</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.84d31ad4.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.06af60db.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#reins-bridge把会话接到聊天软件" class="md-skip">
+          跳转至
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="页眉">
+    <a href="../.." title="Harness Reins" class="md-header__button md-logo" aria-label="Harness Reins" data-md-component="logo">
+      
+  <img src="../../assets/logo.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Harness Reins
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Reins Bridge：把会话接到聊天软件
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="切换深色模式"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="切换深色模式" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="切换浅色模式"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="切换浅色模式" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+      <div class="md-header__option">
+  <div class="md-select">
+    
+    <button class="md-header__button md-icon" aria-label="选择当前语言">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m12.87 15.07-2.54-2.51.03-.03A17.5 17.5 0 0 0 14.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2zm-2.62 7 1.62-4.33L19.12 17z"/></svg>
+    </button>
+    <div class="md-select__inner">
+      <ul class="md-select__list">
+        
+          <li class="md-select__item">
+            <a href="./" hreflang="zh" class="md-select__link">
+              简体中文
+            </a>
+          </li>
+        
+          <li class="md-select__item">
+            <a href="../../en/design/bridges/" hreflang="en" class="md-select__link">
+              English
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</div>
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="搜索" placeholder="搜索" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="查找">
+        
+        <button type="reset" class="md-search__icon md-icon" title="清空当前内容" aria-label="清空当前内容" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            正在初始化搜索引擎
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/lz59970062/harness-reins" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    lz59970062/harness-reins
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="导航栏" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Harness Reins" class="md-nav__button md-logo" aria-label="Harness Reins" data-md-component="logo">
+      
+  <img src="../../assets/logo.svg" alt="logo">
+
+    </a>
+    Harness Reins
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/lz59970062/harness-reins" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    lz59970062/harness-reins
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    首页
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    入门
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            入门
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    安装
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    第一个任务
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    架构概览
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/use-cases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    典型使用场景
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmark/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    基准测试
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    使用指南
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            使用指南
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/tui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    终端界面
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/run/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    运行命令
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    启动子 Agent
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/external-jobs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    接入已有任务
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/callbacks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    接收与确认回调
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/messages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    会话之间发消息
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/templates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    编写任务模板
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/goals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    跟踪多阶段目标
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    Agent 接入
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            Agent 接入
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../integrations/support/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Harness 支持情况
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../integrations/codex/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Codex CLI
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../integrations/claude/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Claude Code
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../integrations/pi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Pi
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../integrations/dsh/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    DeepSeek Harness
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../integrations/agy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Antigravity
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../integrations/desktop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Codex Desktop
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    参考
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            参考
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    命令速查
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    配置与文件位置
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    常见问题
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/engineering/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    开发资料
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    参与文档维护
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/publishing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    文档发布与同步
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://github.com/lz59970062/harness-reins/blob/main/CHANGELOG.md" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    版本记录
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-目标" class="md-nav__link">
+    <span class="md-ellipsis">
+      1. 目标
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-已定方向" class="md-nav__link">
+    <span class="md-ellipsis">
+      2. 已定方向
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-命令" class="md-nav__link">
+    <span class="md-ellipsis">
+      3. 命令
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-配对" class="md-nav__link">
+    <span class="md-ellipsis">
+      4. 配对
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-收telegram--会话" class="md-nav__link">
+    <span class="md-ellipsis">
+      5. 收：Telegram → 会话
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-发会话--telegram" class="md-nav__link">
+    <span class="md-ellipsis">
+      6. 发：会话 → Telegram
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-断线和配置错误" class="md-nav__link">
+    <span class="md-ellipsis">
+      7. 断线和配置错误
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-安全" class="md-nav__link">
+    <span class="md-ellipsis">
+      8. 安全
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-抽象以后接别的平台" class="md-nav__link">
+    <span class="md-ellipsis">
+      9. 抽象：以后接别的平台
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10-文件布局" class="md-nav__link">
+    <span class="md-ellipsis">
+      10. 文件布局
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#11-实现顺序与验收" class="md-nav__link">
+    <span class="md-ellipsis">
+      11. 实现顺序与验收
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#12-已定事项" class="md-nav__link">
+    <span class="md-ellipsis">
+      12. 已定事项
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/lz59970062/harness-reins/edit/main/docs/design/bridges.md" title="编辑此页" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="reins-bridge把会话接到聊天软件">Reins Bridge：把会话接到聊天软件<a class="headerlink" href="#reins-bridge把会话接到聊天软件" title="Permanent link">&para;</a></h1>
+<p>状态：第 1 版，2026-11-30，维护者已确认第 12 节。消息记录、准入、限额和投递沿用 <a href="../link-protocol/">link-protocol.md</a>，跨机器的邮箱和搬运方式见其第 9 节，本文只写新增和不同的部分。</p>
+<h2 id="1-目标">1. 目标<a class="headerlink" href="#1-目标" title="Permanent link">&para;</a></h2>
+<p>你在手机上用 Telegram 给一个机器人发消息，它就送到绑定的 Agent 会话；会话关着就把它拉起来。会话也能主动把汇总、进度发到你的 Telegram，例如一个“秘书”会话定时汇报大家的工作。</p>
+<p><strong>包含：</strong></p>
+<ul>
+<li>一个 Telegram 机器人对应一个 bridge，每个 bridge 绑定一个会话；可以配多个 bridge</li>
+<li>收：机器人收到的文字消息变成一条普通 <code>[reins-msg]</code>，投递和唤醒规则与本机消息相同</li>
+<li>发：会话用 <code>reins send me@&lt;bridge&gt;</code> 或 <code>reins reply</code> 发到 Telegram</li>
+<li>所有 Harness 都能用：Claude Code、Codex、Pi、Antigravity、DeepSeek Harness</li>
+<li>断线和配置错误用大白话报告原因和处理办法（沿用跨机器的诊断方式）</li>
+</ul>
+<p><strong>不包含（第 1 版）：</strong></p>
+<ul>
+<li>图片、文件、语音；群聊；多人共用一个机器人</li>
+<li>一个机器人路由到多个会话（让秘书会话用 <code>reins send</code> 转给别人）</li>
+<li>Webhook：它需要监听端口，Reins 不监听任何端口</li>
+<li>其他平台（飞书、Slack、邮件）：接口按第 9 节留好，以后单独加</li>
+</ul>
+<h2 id="2-已定方向">2. 已定方向<a class="headerlink" href="#2-已定方向" title="Permanent link">&para;</a></h2>
+<ol>
+<li><strong>通信放在 Reins 这一层，不依赖 Harness 自己的 channel。</strong> Claude Code 的 channel 只有 Claude 能用，要在启动时带 <code>--channels</code>，会话关掉就没人在听。Reins 的守护进程一直在，会话关着也能收下消息并把会话拉起。</li>
+<li><strong>一个机器人 = 一个 bridge = 一个会话。</strong> 在 Telegram 里，你给哪个机器人发，就到哪个 Agent，不需要路由命令和“当前在跟谁说话”的状态。</li>
+<li><strong>只出站。</strong> 用 Telegram 的长轮询（<code>getUpdates</code>）收消息，用 <code>sendMessage</code> 发消息，都是本机主动发起的 HTTPS 请求。</li>
+<li><strong>地址沿用 <code>名字@机器</code>。</strong> bridge 的名字和配对机器的别名在同一个命名空间里，不能重名。一个 bridge 只有一个收件人，名字在初始化时定下（默认 <code>me</code>），地址就是 <code>me@&lt;bridge&gt;</code>。</li>
+<li><strong>只认配对过的那个聊天。</strong> 任何人都能给机器人发消息，配对时由你在 Telegram 里发一次配对码，Reins 只记下这个聊天和这个用户。</li>
+</ol>
+<h2 id="3-命令">3. 命令<a class="headerlink" href="#3-命令" title="Permanent link">&para;</a></h2>
+<p>只新增一组：</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>reins<span class="w"> </span>bridge<span class="w"> </span>telegram<span class="w"> </span>--name<span class="w"> </span>secretary<span class="w"> </span>--token-file<span class="w"> </span>~/secrets/tg-secretary<span class="w"> </span>--to<span class="w"> </span>secretary
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>reins<span class="w"> </span>bridge<span class="w"> </span>list
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>reins<span class="w"> </span>bridge<span class="w"> </span>remove<span class="w"> </span>secretary
+</code></pre></div>
+<ul>
+<li><code>--name</code>：bridge 的名字，也是地址里的“机器”部分（<code>me@secretary</code>）。默认 <code>telegram</code>。</li>
+<li><code>--token-file</code>：BotFather 给的令牌所在的文件。Reins 只记路径，令牌不复制、不打印。</li>
+<li><code>--to</code>：绑定的会话名，必须已经用 <code>reins session register</code> 登记过。</li>
+<li><code>--as</code>：你在 Reins 里的名字，默认 <code>me</code>。命令输出和 Telegram 里的配对确认都写明完整地址（例如 <code>me@secretary</code>），由你核准；之后会话就用这个地址给你发消息。</li>
+<li><code>--wake never</code>：这个机器人收到的消息不拉起已关闭的会话，只进收件箱。默认和本机消息一样会拉起。</li>
+<li>对同一个名字再运行一次 <code>reins bridge telegram</code>，就是改绑定的会话、名字或 <code>--wake</code>，不用重新配对；同一个机器人换了令牌也一样。要换成另一个机器人，先 <code>reins bridge remove</code>，再重新建：旧机器人的发件箱、游标和配对都属于它和配对的那个人，不原地改。</li>
+</ul>
+<p>发消息：</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>reins<span class="w"> </span>send<span class="w"> </span>me@secretary<span class="w"> </span>-m<span class="w"> </span><span class="s2">"今日汇总：..."</span><span class="w">     </span><span class="c1"># 主动发到 Telegram</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>reins<span class="w"> </span>reply<span class="w"> </span>&lt;消息ID&gt;<span class="w"> </span>-m<span class="w"> </span><span class="s2">"收到，在跑了"</span><span class="w">          </span><span class="c1"># 回复从 Telegram 来的那条，Telegram 里显示为对它的回复</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>reins<span class="w"> </span>send<span class="w"> </span>me@secretary<span class="w"> </span>me@gpu-watch<span class="w"> </span>-m<span class="w"> </span><span class="s2">"..."</span><span class="w">  </span><span class="c1"># 群发同样可用</span>
+</code></pre></div>
+<h2 id="4-配对">4. 配对<a class="headerlink" href="#4-配对" title="Permanent link">&para;</a></h2>
+<ol>
+<li><code>reins bridge telegram ...</code> 先用令牌调一次 <code>getMe</code>，确认令牌有效、拿到机器人的用户名；再调 <code>getWebhookInfo</code>，机器人挂着 webhook 就报错并说明（webhook 和长轮询不能同时用）。</li>
+<li>打印一次性配对码（128 位随机），并提示：“在 Telegram 里给 @机器人 发送：/pair &lt;配对码&gt;，10 分钟内有效”。</li>
+<li>这个 bridge 的轮询进程收到 <code>/pair &lt;配对码&gt;</code> 后，记下这条消息的 <code>chat.id</code> 和 <code>from.id</code>，只接受私聊（<code>chat.type</code> 为 <code>private</code>），回一句“已绑定到会话 secretary，你在 Reins 里的地址是 me@secretary”，配对码作废。</li>
+<li>配对之前，以及配对之后来自别的聊天的消息，一律丢弃、不回复，每个陌生聊天每天最多留一条告警（<code>reins status</code> 能看到）。</li>
+</ol>
+<h2 id="5-收telegram--会话">5. 收：Telegram → 会话<a class="headerlink" href="#5-收telegram--会话" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>轮询进程 <code>_bridge-sync</code>：</strong> 塔台为每个 bridge 保持一个，用 <code>bridge-&lt;名字&gt;</code> 锁保证只有一个，和 <code>_link-sync</code> 一样由守护进程启动、守护进程退出时自己退出。它调用 <code>getUpdates</code>（长轮询 50 秒），把配对聊天的文字消息写进 <code>link/inbound/&lt;名字&gt;/</code>，然后才把 <code>offset</code> 推进到这条之后，所以崩溃只会重复，不会丢。</li>
+<li><strong>导入：</strong> 塔台用和 <code>reins send</code> 同一个准入函数把它变成一条消息，发给绑定的会话。本地消息 ID 由 bridge 名字和 Telegram 的 <code>update_id</code> 生成，重复的更新只算一条。</li>
+<li><strong>寄件方：</strong> <code>me@secretary（Telegram，你本人）</code>。信封标明这条消息来自你配对的 Telegram 聊天，也就是用户本人；正文照旧放在 <code>details</code> 文件里，主题和名字照旧校验。</li>
+<li><strong>唤醒：</strong> 和本机消息一样，会话不在就按它的 Harness 规则拉起；<code>--wake never</code> 的 bridge 只进收件箱。</li>
+<li><strong>对话：</strong> 你在 Telegram 里“回复”机器人发的某条消息，就接在那条消息所在的对话后面；直接发的新消息开一个新对话。来自人的消息 <code>hop</code> 总是 0：防止无限对话的 <code>hop</code> 是给 Agent 互相回复用的，不该限制你。</li>
+<li><strong>限额：</strong> 每个 bridge 收进来的消息按“同一发送方每分钟”的限额计（发送方记作 <code>me@&lt;名字&gt;</code>），防止有人拿到你的 Telegram 后刷屏。</li>
+<li><strong>非文字消息：</strong> 第 1 版不转发，机器人回一句“目前只支持文字”。</li>
+</ul>
+<h2 id="6-发会话--telegram">6. 发：会话 → Telegram<a class="headerlink" href="#6-发会话--telegram" title="Permanent link">&para;</a></h2>
+<ul>
+<li><code>reins send me@secretary</code> 经过同样的准入和限额（发送会话每分钟、这对收发每小时），写进 <code>link/outbox/secretary/</code>，轮询进程调 <code>sendMessage</code> 发出。</li>
+<li><strong>格式：</strong> 按纯文本发送，不用 Markdown 或 HTML 解析模式，避免正文里的符号把消息弄坏。超过 Telegram 4096 字符上限的自动分成几条，按顺序发。</li>
+<li><strong>状态：</strong> Telegram 接受后记为 <code>published</code>，并记下它返回的 <code>message_id</code>，用于把你的回复接回对话。Telegram 没有已读回执，所以不会有 <code>acked</code>。</li>
+<li><strong>失败：</strong> 网络或代理问题会重试，退避方式和跨机器一样；令牌失效、被你在 Telegram 里屏蔽这类不会自己好的错误，消息记为 <code>failed</code>，原因写明。</li>
+</ul>
+<h2 id="7-断线和配置错误">7. 断线和配置错误<a class="headerlink" href="#7-断线和配置错误" title="Permanent link">&para;</a></h2>
+<p>沿用跨机器的诊断：<code>reins send</code>、<code>reins bridge list</code>、<code>reins status</code>、<code>reins doctor</code> 都给出开始时间、可能的原因和处理办法。Telegram 特有的几种：</p>
+<table>
+<thead>
+<tr>
+<th>现象</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>401 Unauthorized</code></td>
+<td>令牌无效或已被重置：去 BotFather 重新拿令牌，再运行一次 <code>reins bridge telegram</code></td>
+</tr>
+<tr>
+<td><code>409 Conflict</code></td>
+<td>另一个程序在收这个机器人的消息，例如 Claude Code 的 Telegram 插件；同一个机器人同一时间只能有一个接收方</td>
+</tr>
+<tr>
+<td>连不上 api.telegram.org</td>
+<td>网络或代理问题；守护进程用 <code>service-proxy.env</code> 里的代理</td>
+</tr>
+<tr>
+<td><code>403 Forbidden: bot was blocked by the user</code></td>
+<td>你在 Telegram 里屏蔽了机器人</td>
+</tr>
+</tbody>
+</table>
+<h2 id="8-安全">8. 安全<a class="headerlink" href="#8-安全" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>令牌：</strong> 只存文件路径，由轮询进程运行时读取；<code>bridges/&lt;名字&gt;.json</code> 权限 0600；令牌和配对码不进日志、不进告警、不进环境变量。</li>
+<li><strong>只认一个聊天：</strong> 只接受配对时记下的 <code>chat.id</code> 和 <code>from.id</code>，而且只限私聊。</li>
+<li><strong>消息来源：</strong> 来自配对聊天的消息视为用户本人的话，但它和你在窗口里打字一样，只是一条请求：Agent 能做什么，仍由它自己会话的权限决定，Reins 不会因为消息来自 Telegram 就放宽任何权限。</li>
+<li><strong>残余风险：</strong> 你的 Telegram 账号被盗，对方就能以你的身份给 Agent 发消息。这一点要在用户文档里写明；限额能止住刷屏，止不住冒充。</li>
+<li><strong>不监听端口：</strong> 只有出站 HTTPS。</li>
+</ul>
+<h2 id="9-抽象以后接别的平台">9. 抽象：以后接别的平台<a class="headerlink" href="#9-抽象以后接别的平台" title="Permanent link">&para;</a></h2>
+<p>轮询进程和导入逻辑只依赖一个很小的接口，第 1 版只有 Telegram 一个实现：</p>
+<table>
+<thead>
+<tr>
+<th>操作</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>check()</code></td>
+<td>令牌是否有效，返回机器人的名字（配对前和 <code>bridge list</code> 用）</td>
+</tr>
+<tr>
+<td><code>poll(offset, timeout)</code></td>
+<td>取新消息，返回消息列表和新的 offset</td>
+</tr>
+<tr>
+<td><code>send(chat, text, reply_to)</code></td>
+<td>发一条，返回平台的消息 ID</td>
+</tr>
+<tr>
+<td><code>diagnose(error)</code></td>
+<td>把平台的错误翻译成原因和处理办法</td>
+</tr>
+</tbody>
+</table>
+<p>飞书、Slack、邮件以后各写一个实现，配对、准入、投递、状态都不用改。</p>
+<h2 id="10-文件布局">10. 文件布局<a class="headerlink" href="#10-文件布局" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>~/.reins/link/
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>  bridges/&lt;名字&gt;.json        类型、令牌文件路径、绑定的会话、配对的 chat/user、offset、待用的配对码（0600）
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>  bridges/&lt;名字&gt;.sent.json   发出的 Telegram message_id → Reins 消息 ID，用于接回回复
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>  outbox/&lt;名字&gt;/             等待发到 Telegram 的消息
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>  inbound/&lt;名字&gt;/            从 Telegram 取回、等待塔台导入的消息
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>  status/&lt;名字&gt;.json         最近一次成功、断线原因和开始时间
+</code></pre></div>
+<p>bridge 和配对机器共用 <code>outbox/</code>、<code>inbound/</code>、<code>status/</code> 的目录规则，名字不能重复。</p>
+<h2 id="11-实现顺序与验收">11. 实现顺序与验收<a class="headerlink" href="#11-实现顺序与验收" title="Permanent link">&para;</a></h2>
+<ol>
+<li><code>core</code> 记录和地址、<code>store</code> 文件、<code>reins bridge telegram/list/remove</code>、配对。</li>
+<li>轮询进程、导入、发送、回复接回对话、诊断。</li>
+<li>文档和技能：技能里说明 <code>me@&lt;bridge&gt;</code> 是用户本人，汇报用 <code>reins send</code>，失败时转告原因而不是自己排查。</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>编号</th>
+<th>场景</th>
+<th>期望</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>B1</td>
+<td>正常配对</td>
+<td>只有发了配对码的私聊被记下，配对码只能用一次</td>
+</tr>
+<tr>
+<td>B2</td>
+<td>陌生人给机器人发消息</td>
+<td>丢弃、不回复，留一条告警</td>
+</tr>
+<tr>
+<td>B3</td>
+<td>你在 Telegram 发消息，会话关着</td>
+<td>会话被拉起，收到一条来自 <code>me@&lt;bridge&gt;</code> 的消息</td>
+</tr>
+<tr>
+<td>B4</td>
+<td>会话 <code>reins send me@&lt;bridge&gt;</code></td>
+<td>Telegram 收到，状态 <code>published</code></td>
+</tr>
+<tr>
+<td>B5</td>
+<td>你在 Telegram 里回复机器人的一条消息</td>
+<td>进入同一个对话，会话能 <code>reins reply</code> 接着回</td>
+</tr>
+<tr>
+<td>B6</td>
+<td>轮询进程在写完 inbound、推进 offset 之前崩溃</td>
+<td>重启后这条消息恰好一条</td>
+</tr>
+<tr>
+<td>B7</td>
+<td>令牌失效、409 冲突、断网</td>
+<td><code>reins bridge list</code> 和 <code>reins send</code> 说明原因和办法，恢复后自己继续</td>
+</tr>
+<tr>
+<td>B8</td>
+<td>超过 4096 字符的汇报</td>
+<td>按顺序分成几条发出</td>
+</tr>
+<tr>
+<td>B9</td>
+<td>令牌出现在任何日志、告警、环境变量里</td>
+<td>一处都没有</td>
+</tr>
+</tbody>
+</table>
+<p>自动化测试用一个本机的假 Telegram API（只实现 <code>getMe</code>、<code>getWebhookInfo</code>、<code>getUpdates</code>、<code>sendMessage</code>），不连真实网络。最后用维护者的一个机器人实测 B1、B3、B4、B5 各一次。</p>
+<h2 id="12-已定事项">12. 已定事项<a class="headerlink" href="#12-已定事项" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>问题</th>
+<th>决定</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>收件人名字</td>
+<td>一个 bridge 一个人；名字在初始化时用 <code>--as</code> 定下，默认 <code>me</code>，配对确认里写明完整地址</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Telegram 来的消息是否拉起会话</td>
+<td>默认拉起，和本机消息一样；<code>reins bridge telegram --wake never</code> 可关掉</td>
+</tr>
+<tr>
+<td>3</td>
+<td>免打扰时段</td>
+<td>不做，以后也不加；需要时由会话自己判断时间</td>
+</tr>
+</tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  回到页面顶部
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      <script id="__config" type="application/json">{"base": "../..", "features": ["navigation.sections", "navigation.indexes", "toc.follow", "navigation.top", "navigation.footer", "search.suggest", "search.highlight", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.973d3a69.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.f55a23d4.min.js"></script>
+      
+    
+  </body>
+</html>

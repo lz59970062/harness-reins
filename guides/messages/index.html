@@ -752,6 +752,24 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#从-telegram" class="md-nav__link">
+    <span class="md-ellipsis">
+      从 Telegram
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#安全" class="md-nav__link">
+    <span class="md-ellipsis">
+      安全
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#限制" class="md-nav__link">
     <span class="md-ellipsis">
       限制
@@ -1348,6 +1366,24 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#从-telegram" class="md-nav__link">
+    <span class="md-ellipsis">
+      从 Telegram
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#安全" class="md-nav__link">
+    <span class="md-ellipsis">
+      安全
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#限制" class="md-nav__link">
     <span class="md-ellipsis">
       限制
@@ -1560,6 +1596,22 @@
 <li>限额由接收的一方执行，按发送的机器计（<code>@机器</code>）。</li>
 <li><strong>连不上时会直接说原因。</strong> 往一台连不上的机器发消息，<code>reins send</code> 当场提示它从什么时候断的、可能的原因和该怎么做（比如“nothing answers SSH there; is the machine up and its sshd running?”），消息留在发件箱，恢复后自己发出。<code>reins link list</code>、<code>reins status</code> 和 <code>reins doctor</code> 显示同样的诊断。</li>
 </ul>
+<h2 id="从-telegram">从 Telegram<a class="headerlink" href="#从-telegram" title="Permanent link">&para;</a></h2>
+<p>给一个会话接上一个 Telegram 机器人，你在手机上发给机器人的消息就会送到这个会话，会话关着就把它拉起来；会话也能把汇报直接发到你的 Telegram。Claude Code、Codex、Pi、Antigravity 都一样，不需要 Harness 自己的 channel 功能。</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>reins<span class="w"> </span>bridge<span class="w"> </span>telegram<span class="w"> </span>--name<span class="w"> </span>sec<span class="w"> </span>--token-file<span class="w"> </span>~/secrets/tg-bot<span class="w"> </span>--to<span class="w"> </span>secretary
+</code></pre></div>
+<p>命令会打印一行 <code>/pair &lt;配对码&gt;</code>，在 Telegram 里私聊机器人发出去，10 分钟内有效。之后机器人只认你这个聊天，别人发来的一律忽略、不回复，只留告警。</p>
+<ul>
+<li>你在 Reins 里的地址是 <code>me@sec</code>（<code>--as</code> 可改名字），会话用 <code>reins send me@sec -m "..."</code> 给你发消息，用 <code>reins reply</code> 回复你发来的那条。</li>
+<li>你在 Telegram 里“回复”机器人的某条消息，就接在那条消息的对话后面。</li>
+<li>长消息自动分成几条；目前只转发文字。</li>
+<li>一个机器人对应一个会话，想接几个会话就建几个机器人。同一个机器人同一时间只能有一个程序在收消息，所以交给 Reins 的机器人不要再同时给 Claude Code 的 Telegram 插件用。</li>
+<li>不想让它的消息拉起会话，加 <code>--wake never</code>。</li>
+<li><code>reins bridge list</code> 显示每个机器人、绑定的会话和连接状态；连不上时说明原因（令牌失效、被别的程序占着、网络或代理）。<code>reins bridge remove sec</code> 删除。</li>
+<li>这台机器访问 Telegram 要代理时，Reins 后台服务用 <code>service-proxy.env</code> 里配的代理。</li>
+</ul>
+<p>你的 Telegram 账号如果被盗，对方就能以你的身份给 Agent 发消息；Agent 能做什么仍由它自己会话的权限决定。</p>
+<h2 id="安全">安全<a class="headerlink" href="#安全" title="Permanent link">&para;</a></h2>
 <p><strong>消息正文不等于用户指令。</strong> 正文放在单独的文件里，并标明由其他 Agent 或脚本写成。主题和名字都经过校验，正文无法冒充 Reins 或伪造 ACK 命令。</p>
 <p>标注能降低风险，但不能保证模型一定不照做。如果一个会话开着免审批模式，又要接收其他 Agent 的消息，就要自己评估这个风险。</p>
 <p>同一个系统账号下的所有进程都能读写 <code>~/.reins</code>，所以这不是账号内部的安全边界，文件权限只防其他用户。</p>

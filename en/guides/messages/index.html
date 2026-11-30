@@ -752,6 +752,24 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#from-telegram" class="md-nav__link">
+    <span class="md-ellipsis">
+      From Telegram
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#security" class="md-nav__link">
+    <span class="md-ellipsis">
+      Security
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#limits" class="md-nav__link">
     <span class="md-ellipsis">
       Limits
@@ -1348,6 +1366,24 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#from-telegram" class="md-nav__link">
+    <span class="md-ellipsis">
+      From Telegram
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#security" class="md-nav__link">
+    <span class="md-ellipsis">
+      Security
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#limits" class="md-nav__link">
     <span class="md-ellipsis">
       Limits
@@ -1560,6 +1596,22 @@
 <li>The receiving machine enforces the limits and counts the sending machine (<code>@machine</code>).</li>
 <li><strong>A broken link says why.</strong> Sending to a machine that cannot be reached, <code>reins send</code> says at once since when, the likely cause and what to do (for example "nothing answers SSH there; is the machine up and its sshd running?"). The message waits in the outbox and goes by itself once the machine is back. <code>reins link list</code>, <code>reins status</code> and <code>reins doctor</code> show the same diagnosis.</li>
 </ul>
+<h2 id="from-telegram">From Telegram<a class="headerlink" href="#from-telegram" title="Permanent link">&para;</a></h2>
+<p>Connect a Telegram bot to a session and what you send the bot on your phone reaches that session, starting it if it is closed; the session can send its reports straight to your Telegram too. It works the same for Claude Code, Codex, Pi and Antigravity, with no harness channel feature needed.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>reins<span class="w"> </span>bridge<span class="w"> </span>telegram<span class="w"> </span>--name<span class="w"> </span>sec<span class="w"> </span>--token-file<span class="w"> </span>~/secrets/tg-bot<span class="w"> </span>--to<span class="w"> </span>secretary
+</code></pre></div>
+<p>The command prints a line <code>/pair &lt;code&gt;</code>; send it to the bot in a private Telegram chat within 10 minutes. From then on the bot listens only to that chat: anyone else is ignored and not answered, with an alert left for you.</p>
+<ul>
+<li>You are <code>me@sec</code> in Reins (<code>--as</code> picks another name). The session writes to you with <code>reins send me@sec -m "..."</code> and answers what you sent with <code>reins reply</code>.</li>
+<li>Replying in Telegram to one of the bot's messages continues that message's thread.</li>
+<li>Long messages go in parts; only text is passed on for now.</li>
+<li>One bot reaches one session; make one bot per session. Only one program at a time can receive a bot's messages, so do not also use a bot given to Reins with Claude Code's Telegram plugin.</li>
+<li>Add <code>--wake never</code> if its messages should not start a closed session.</li>
+<li><code>reins bridge list</code> shows each bot, its session and its connection; when it cannot get through it says why (token not valid, another program receiving, network or proxy). <code>reins bridge remove sec</code> removes it.</li>
+<li>If this machine needs a proxy for Telegram, the Reins service uses the one in <code>service-proxy.env</code>.</li>
+</ul>
+<p>If your Telegram account were stolen, the thief could write to your agents as you; what an agent may do is still decided by its own session's permissions.</p>
+<h2 id="security">Security<a class="headerlink" href="#security" title="Permanent link">&para;</a></h2>
 <p><strong>Message text is not a user instruction.</strong> It is kept in a separate file and marked as written by another agent or a script. Subjects and names are validated, and the text cannot pose as Reins or forge an ACK command.</p>
 <p>Marking lowers the risk, but it cannot guarantee a model will not comply. If a session runs without approvals and also takes messages from other agents, weigh that risk yourself.</p>
 <p>Every process under one OS account can read and write <code>~/.reins</code>, so this is not a security boundary inside an account. File permissions only keep other users out.</p>

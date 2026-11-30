@@ -1583,10 +1583,17 @@
 <a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--code<span class="w"> </span>&lt;code&gt;<span class="w">  </span><span class="c1"># second machine, with its own path to it</span>
 </code></pre></div>
 <p>The pairing code holds the pair's key and works once; pass it on yourself. From then on every file in the directory is signed with that key, and a file anyone else puts there is never read. Message text in the directory is not encrypted, so use it only when every account that can read the directory is yours. Both machines must use the same OS account (the same uid) for it.</p>
-<p><strong>See and undo:</strong></p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>reins<span class="w"> </span>link<span class="w"> </span>list<span class="w">            </span><span class="c1"># paired machines, their sessions, last contact and errors</span>
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>reins<span class="w"> </span>session<span class="w"> </span>list<span class="w">         </span><span class="c1"># their sessions are listed too, as name@machine</span>
-<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>reins<span class="w"> </span>link<span class="w"> </span>remove<span class="w"> </span>gpu1<span class="w">     </span><span class="c1"># unpair; the other machine is told</span>
+<p><strong>Join from an image</strong> when one image starts on many machines: each container joins and names itself, with no pairing one by one. On a machine that runs for good and sees the shared directory, open a join code:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--standing
+</code></pre></div>
+<p>In the container you make the image from, run this once, then commit it:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--code<span class="w"> </span>&lt;join<span class="w"> </span>code&gt;<span class="w"> </span>--on-start<span class="w"> </span>--as<span class="w"> </span><span class="s1">'gpu-{n}'</span>
+</code></pre></div>
+<p>That container is now a template and does not join itself. Each time the image starts on a machine, it joins as a new machine: <code>gpu-1</code>, <code>gpu-2</code> and so on. A restart, or a new container on the same <code>~/.reins</code> volume, keeps the name. Environment variables change things at start: <code>REINS_NODE_NAME</code> (this machine's name or rule; <code>{host}</code> is its host name), <code>REINS_LINK_CODE</code> (the join code, so the image does not hold it) and <code>REINS_LINK_DIR</code> (the shared directory's path on this machine). Run the containers with the main machine's uid, and start the daemon with the container (<code>reins daemon</code> in the foreground). The join code is a credential: keep the image private. Run <code>--standing</code> again for a new code; <code>reins link remove --standing</code> ends it. Machines that join this way message the main machine only.</p>
+<p><strong>See and remove:</strong></p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>reins<span class="w"> </span>link<span class="w"> </span>list<span class="w">            </span><span class="c1"># paired machines, their sessions, last contact and errors</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>reins<span class="w"> </span>session<span class="w"> </span>list<span class="w">         </span><span class="c1"># their sessions are listed too, as name@machine</span>
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>reins<span class="w"> </span>link<span class="w"> </span>remove<span class="w"> </span>gpu1<span class="w">     </span><span class="c1"># unpair; the other machine is told</span>
 </code></pre></div>
 <p><strong>What is different:</strong></p>
 <ul>
@@ -1598,13 +1605,14 @@
 </ul>
 <h2 id="from-telegram">From Telegram<a class="headerlink" href="#from-telegram" title="Permanent link">&para;</a></h2>
 <p>Connect a Telegram bot to a session and what you send the bot on your phone reaches that session, starting it if it is closed; the session can send its reports straight to your Telegram too. It works the same for Claude Code, Codex, Pi and Antigravity, with no harness channel feature needed.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>reins<span class="w"> </span>bridge<span class="w"> </span>telegram<span class="w"> </span>--name<span class="w"> </span>sec<span class="w"> </span>--token-file<span class="w"> </span>~/secrets/tg-bot<span class="w"> </span>--to<span class="w"> </span>secretary
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>reins<span class="w"> </span>bridge<span class="w"> </span>telegram<span class="w"> </span>--name<span class="w"> </span>sec<span class="w"> </span>--token-file<span class="w"> </span>~/secrets/tg-bot<span class="w"> </span>--to<span class="w"> </span>secretary
 </code></pre></div>
 <p>The command prints a line <code>/pair &lt;code&gt;</code>; send it to the bot in a private Telegram chat within 10 minutes. From then on the bot listens only to that chat: anyone else is ignored and not answered, with an alert left for you.</p>
 <ul>
 <li>You are <code>me@sec</code> in Reins (<code>--as</code> picks another name). The session writes to you with <code>reins send me@sec -m "..."</code> and answers what you sent with <code>reins reply</code>.</li>
 <li>Replying in Telegram to one of the bot's messages continues that message's thread.</li>
-<li>Long messages go in parts; only text is passed on for now.</li>
+<li>Long messages go in parts.</li>
+<li><strong>Photos and files:</strong> what you send the bot (up to 20 MB) is saved on this machine and the message names its path, so the agent reads it directly. The session sends you a picture or a file with <code>--attach</code> (up to 50 MB, repeatable): <code>reins send me@sec -m "today's loss curve" --attach plots/loss.png</code>; pictures show in the chat, anything else goes as a file. Voice, video and stickers are not passed on yet. <code>--attach</code> reaches only a bot; between sessions use <code>--ref path:...</code>. Attachments are removed with their messages.</li>
 <li>One bot reaches one session; make one bot per session. Only one program at a time can receive a bot's messages, so do not also use a bot given to Reins with Claude Code's Telegram plugin.</li>
 <li>Add <code>--wake never</code> if its messages should not start a closed session.</li>
 <li><code>reins bridge list</code> shows each bot, its session and its connection; when it cannot get through it says why (token not valid, another program receiving, network or proxy). <code>reins bridge remove sec</code> removes it.</li>

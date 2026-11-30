@@ -1554,6 +1554,34 @@
 <td>改安全测试时必须说明原因；S 组测试的删改视同协议变更</td>
 <td>流程</td>
 </tr>
+<tr>
+<td>T21</td>
+<td>入网码随镜像外泄（<a href="../link-join/">link-join.md</a>）</td>
+<td>A1</td>
+<td>入网码是凭证：拿到它又能写共享目录就能入网。镜像不公开，或启动时用 <code>REINS_LINK_CODE</code> 注入；泄露了就用 <code>--standing</code> 换码，旧码立即失效；码不写进日志、<code>list</code> 和状态文件</td>
+<td>J7</td>
+</tr>
+<tr>
+<td>T22</td>
+<td>持码者冒充其他成员</td>
+<td>A3</td>
+<td>每一对的密钥由入网码派生，持码的成员视为同一个信任组，文档写明；成员之间要互不信任时用一次性配对</td>
+<td>文档</td>
+</tr>
+<tr>
+<td>T23</td>
+<td>身份随镜像复制，几个副本共用一个节点 ID</td>
+<td>A6</td>
+<td>模板不入网；在模板主机名下生成的身份，副本不用，自己重新生成；从已入网的实例 commit 的局限写进文档</td>
+<td>J1</td>
+</tr>
+<tr>
+<td>T24</td>
+<td>没有入网码的人放入网请求或伪造邀请</td>
+<td>A1</td>
+<td>请求用派生密钥签名，邀请用入网密钥签名；验不过的请求隔离并告警，伪造的邀请让成员报“入网码无效”，都不产生配对</td>
+<td>J6</td>
+</tr>
 </tbody>
 </table>
 <h2 id="6-安全验收s-组">6. 安全验收（S 组）<a class="headerlink" href="#6-安全验收s-组" title="Permanent link">&para;</a></h2>

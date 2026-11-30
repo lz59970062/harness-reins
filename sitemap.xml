@@ -57,6 +57,13 @@
         <xhtml:link rel="alternate" hreflang="en" href="https://lz59970062.github.io/harness-reins/en/design/bridges/"/>
     </url>
     <url>
+        <loc>https://lz59970062.github.io/harness-reins/design/link-join/</loc>
+        <lastmod>2026-11-30</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="zh" href="https://lz59970062.github.io/harness-reins/design/link-join/"/>
+        <xhtml:link rel="alternate" hreflang="en" href="https://lz59970062.github.io/harness-reins/en/design/link-join/"/>
+    </url>
+    <url>
         <loc>https://lz59970062.github.io/harness-reins/design/link-protocol/</loc>
         <lastmod>2026-11-30</lastmod>
         <changefreq>daily</changefreq>
@@ -293,6 +300,13 @@
         <changefreq>daily</changefreq>
         <xhtml:link rel="alternate" hreflang="en" href="https://lz59970062.github.io/harness-reins/en/design/bridges/"/>
         <xhtml:link rel="alternate" hreflang="zh" href="https://lz59970062.github.io/harness-reins/design/bridges/"/>
+    </url>
+    <url>
+        <loc>https://lz59970062.github.io/harness-reins/en/design/link-join/</loc>
+        <lastmod>2026-11-30</lastmod>
+        <changefreq>daily</changefreq>
+        <xhtml:link rel="alternate" hreflang="en" href="https://lz59970062.github.io/harness-reins/en/design/link-join/"/>
+        <xhtml:link rel="alternate" hreflang="zh" href="https://lz59970062.github.io/harness-reins/design/link-join/"/>
     </url>
     <url>
         <loc>https://lz59970062.github.io/harness-reins/en/design/link-protocol/</loc>

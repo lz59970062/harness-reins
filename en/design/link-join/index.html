@@ -1,0 +1,1615 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Run long tasks and return the results to the same Agent session.">
+      
+      
+      
+        <link rel="canonical" href="https://lz59970062.github.io/harness-reins/en/design/link-join/">
+      
+      
+      
+      
+      <link rel="icon" href="../../../assets/logo.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.6.23">
+    
+    
+      
+        <title>镜像自动入网：可重复使用的入网码 - Harness Reins</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../assets/stylesheets/main.84d31ad4.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../assets/stylesheets/palette.06af60db.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#镜像自动入网可重复使用的入网码" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../../" title="Harness Reins" class="md-header__button md-logo" aria-label="Harness Reins" data-md-component="logo">
+      
+  <img src="../../../assets/logo.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Harness Reins
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              镜像自动入网：可重复使用的入网码
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+      <div class="md-header__option">
+  <div class="md-select">
+    
+    <button class="md-header__button md-icon" aria-label="Select language">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m12.87 15.07-2.54-2.51.03-.03A17.5 17.5 0 0 0 14.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2zm-2.62 7 1.62-4.33L19.12 17z"/></svg>
+    </button>
+    <div class="md-select__inner">
+      <ul class="md-select__list">
+        
+          <li class="md-select__item">
+            <a href="../../../design/link-join/" hreflang="zh" class="md-select__link">
+              简体中文
+            </a>
+          </li>
+        
+          <li class="md-select__item">
+            <a href="./" hreflang="en" class="md-select__link">
+              English
+            </a>
+          </li>
+        
+      </ul>
+    </div>
+  </div>
+</div>
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/lz59970062/harness-reins" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    lz59970062/harness-reins
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../" title="Harness Reins" class="md-nav__button md-logo" aria-label="Harness Reins" data-md-component="logo">
+      
+  <img src="../../../assets/logo.svg" alt="logo">
+
+    </a>
+    Harness Reins
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/lz59970062/harness-reins" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    lz59970062/harness-reins
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Home
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    Getting started
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            Getting started
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Installation
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Your first task
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Architecture
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/use-cases/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Use cases
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmark/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Benchmark
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    User guides
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            User guides
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/tui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Terminal UI
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/run/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Running commands
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Running child agents
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/external-jobs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    External jobs
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/callbacks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Callbacks and ACK
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/messages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Messages between sessions
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/templates/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Task templates
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/goals/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Multi-stage goals
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    Agent integrations
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            Agent integrations
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../integrations/support/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Harness support
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../integrations/codex/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Codex CLI
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../integrations/claude/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Claude Code
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../integrations/pi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Pi
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../integrations/dsh/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    DeepSeek Harness
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../integrations/agy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Antigravity
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../integrations/desktop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Codex Desktop
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    Reference
+    
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            Reference
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    CLI reference
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Configuration
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Troubleshooting
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/engineering/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Engineering notes
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Contributing to the docs
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/publishing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Publishing and synchronization
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://github.com/lz59970062/harness-reins/blob/main/CHANGELOG.md" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Changelog
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-要解决的问题" class="md-nav__link">
+    <span class="md-ellipsis">
+      1. 要解决的问题
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-用法" class="md-nav__link">
+    <span class="md-ellipsis">
+      2. 用法
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-命名规则" class="md-nav__link">
+    <span class="md-ellipsis">
+      3. 命名规则
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-身份模板不入网实例各自生成" class="md-nav__link">
+    <span class="md-ellipsis">
+      4. 身份：模板不入网，实例各自生成
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-入网握手" class="md-nav__link">
+    <span class="md-ellipsis">
+      5. 入网握手
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-范围" class="md-nav__link">
+    <span class="md-ellipsis">
+      6. 范围
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7-让人和-ai-少排查" class="md-nav__link">
+    <span class="md-ellipsis">
+      7. 让人和 AI 少排查
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-威胁模型增补" class="md-nav__link">
+    <span class="md-ellipsis">
+      8. 威胁模型增补
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9-验收" class="md-nav__link">
+    <span class="md-ellipsis">
+      9. 验收
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/lz59970062/harness-reins/edit/main/docs/design/link-join.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="镜像自动入网可重复使用的入网码">镜像自动入网：可重复使用的入网码<a class="headerlink" href="#镜像自动入网可重复使用的入网码" title="Permanent link">&para;</a></h1>
+<p>状态：第 2 版，已实现，2026-11-30，对应协议第 3 版的配对邮箱（<a href="../link-protocol/">link-protocol.md</a> 第 9 节）。威胁模型的增补见第 8 节，定稿时并入 <a href="../link-threat-model/">link-threat-model.md</a>。</p>
+<h2 id="1-要解决的问题">1. 要解决的问题<a class="headerlink" href="#1-要解决的问题" title="Permanent link">&para;</a></h2>
+<p>一个装好 Reins 的容器，配置一次后 <code>docker commit</code> 成镜像。这个镜像在任何一台能看到同一个共享目录的机器上启动，都要：</p>
+<ul>
+<li>自动和“主机”配对，不需要人传配对码；</li>
+<li>按预设规则自动起名，比如 <code>gpu-1</code>、<code>gpu-2</code>，主机上用 <code>会话名@gpu-1</code> 就能给它发消息；</li>
+<li>重启、重建（<code>~/.reins</code> 在持久卷上）都不重新入网，名字不变；</li>
+<li>每个实例是独立的节点，互不顶替身份。</li>
+</ul>
+<p>现有的 <code>reins link connect --dir</code> 做不到：配对码只能用一次；容器里运行过 Reins 后，<code>~/.reins/link/node.json</code> 会被 commit 进镜像，所有克隆共用一个节点 ID。</p>
+<h2 id="2-用法">2. 用法<a class="headerlink" href="#2-用法" title="Permanent link">&para;</a></h2>
+<p><strong>主机</strong>（一台能看到共享目录、长期运行的机器，运行一次）：</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--standing
+</code></pre></div>
+<p>它打印一个入网码 <code>reins-join:j-…:…</code>，并在共享目录里放一份签名的入网邀请。主机的塔台从此每轮检查这个目录，凡是用这个码签名的入网请求都自动接受。</p>
+<p><strong>模板容器</strong>（commit 之前运行一次）：</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--code<span class="w"> </span>reins-join:j-…:…<span class="w"> </span>--on-start<span class="w"> </span>--as<span class="w"> </span><span class="s1">'gpu-{n}'</span>
+</code></pre></div>
+<p><code>--on-start</code> 把这个容器标成模板：清掉它自己的 Link 身份和配对，写下 <code>link/join.json</code>（共享目录、入网码、命名规则、本机给主机起的名字 <code>--name</code>，默认用主机自报的名字）。模板本身从此不入网，commit 出的镜像里没有身份。省略 <code>--code</code> 时，入网码要在启动时由环境变量给出，镜像里就不含它。</p>
+<p><strong>启动镜像：</strong></p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>docker<span class="w"> </span>run<span class="w"> </span>-d<span class="w"> </span>--restart<span class="w"> </span>unless-stopped<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span>-v<span class="w"> </span>/mnt/shared/reins-link:/mnt/shared/reins-link<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span>-v<span class="w"> </span>gpu-reins:/root/.reins<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span>my-agent-image<span class="w"> </span>reins<span class="w"> </span>daemon
+</code></pre></div>
+<p>第一次启动时守护进程生成身份、入网，主机按规则分给它 <code>gpu-1</code>；同一份镜像在另一台机器上启动就是 <code>gpu-2</code>。</p>
+<table>
+<thead>
+<tr>
+<th>环境变量</th>
+<th>作用</th>
+<th>不设时</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>REINS_NODE_NAME</code></td>
+<td>这一个实例的命名规则，覆盖镜像里的</td>
+<td>用 <code>join.json</code> 里的规则</td>
+</tr>
+<tr>
+<td><code>REINS_LINK_CODE</code></td>
+<td>入网码</td>
+<td>用 <code>join.json</code> 里的</td>
+</tr>
+<tr>
+<td><code>REINS_LINK_DIR</code></td>
+<td>共享目录在这台机器上的路径</td>
+<td>用 <code>join.json</code> 里的</td>
+</tr>
+</tbody>
+</table>
+<p>守护进程要随容器启动，沿用<a href="https://github.com/lz59970062/harness-reins/blob/main/docs/containers.md">容器部署资料</a>的做法（前台 <code>reins daemon</code> 加 Docker 重启策略，或平台的开机钩子）。</p>
+<p>新增的只有 <code>connect</code> 的 <code>--standing</code>、<code>--on-start</code>、<code>--as</code>，<code>remove</code> 的 <code>--standing</code>，以及上面三个环境变量。没有新命令。</p>
+<h2 id="3-命名规则">3. 命名规则<a class="headerlink" href="#3-命名规则" title="Permanent link">&para;</a></h2>
+<p>规则是一个名字模板，可以带两个占位符：</p>
+<table>
+<thead>
+<tr>
+<th>占位符</th>
+<th>由谁填</th>
+<th>填什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>{n}</code></td>
+<td>主机</td>
+<td>从 1 开始、让名字不被占用的最小整数</td>
+</tr>
+<tr>
+<td><code>{host}</code></td>
+<td>成员</td>
+<td>本机主机名，按别名规则清洗（小写字母、数字、<code>-</code>、<code>_</code>）</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>预设规则是 <code>node-{n}</code></strong>：模板不给 <code>--as</code>、启动时也不给 <code>REINS_NODE_NAME</code> 时，实例依次叫 <code>node-1</code>、<code>node-2</code>……</li>
+<li>镜像用 <code>--as</code> 定自己的规则（<code>gpu-{n}</code>、<code>cpu-{n}</code>），一次运行用 <code>REINS_NODE_NAME</code> 覆盖（<code>REINS_NODE_NAME=trainer</code> 就是固定名字）。</li>
+<li>不带 <code>{n}</code> 的名字被占用时，主机加后缀 <code>-2</code>、<code>-3</code>。不顶替已有的成员：两个实例误用了同一个固定名字，也只会各得一个名字，不会互相踢掉。</li>
+<li>填完的名字要是合法别名（最多 32 个字符），规则本身不合法时 <code>--on-start</code> 就拒绝。</li>
+<li>名字只在第一次入网时分配。身份保留（重启，或 <code>~/.reins</code> 在持久卷上的重建），名字就不变。</li>
+</ul>
+<p>主机把分到的名字写进一个签名的 <code>welcome</code> 文件，放进这一对邮箱里发给成员的格子，成员的 <code>reins link list</code> 就能显示“本机在主机上叫 gpu-1”。</p>
+<h2 id="4-身份模板不入网实例各自生成">4. 身份：模板不入网，实例各自生成<a class="headerlink" href="#4-身份模板不入网实例各自生成" title="Permanent link">&para;</a></h2>
+<p>上一版用“主机名变了就是克隆”来识别，但这和持久卷冲突：容器重建后主机名变了，卷里的身份却应该保留。改成从源头避免身份进入镜像：</p>
+<ol>
+<li><code>--on-start</code> 删除模板自己的 <code>node.json</code>、<code>peers/</code> 和 <code>link/outbox/</code>、<code>link/inbound/</code> 里的文件，并在 <code>join.json</code> 里记下模板的主机名。删配对前先像 <code>reins link remove</code> 那样通知对端，所以模板以前的配对在对方那边也会解除。模板上有桥接（Telegram 机器人）时拒绝：每个副本都会去拉同一个机器人。</li>
+<li>塔台发现当前主机名等于模板的主机名，就不入网。</li>
+<li><code>node.json</code> 记下生成它时的主机名。有 <code>join.json</code> 时，如果 <code>node.json</code> 是在模板的主机名下生成的、而当前主机名不同，它就是随镜像复制来的：这台机器生成自己的节点 ID。所以模板上就算有别的命令生成过身份，镜像也不会把它带给副本。</li>
+<li>在别的主机名下生成的 <code>node.json</code>（重启，或持久卷上的重建）照常使用。</li>
+</ol>
+<p>已知局限：</p>
+<ul>
+<li>从一个已经入网的实例 commit 镜像，身份会被一起复制。文档写明只从模板 commit；要从实例做镜像，先在它里面运行一次 <code>--on-start</code>，把它变成模板。</li>
+<li>实例用 <code>--hostname</code> 设成和模板相同的名字，会被当成模板而不入网。<code>reins link list</code> 会提示这一点。</li>
+</ul>
+<h2 id="5-入网握手">5. 入网握手<a class="headerlink" href="#5-入网握手" title="Permanent link">&para;</a></h2>
+<p>共享目录里的布局：</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>&lt;目录&gt;/join-&lt;入网ID&gt;/offer.json              主机写：签名的 hello（节点 ID、名字、协议、能力）
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>&lt;目录&gt;/join-&lt;入网ID&gt;/requests/&lt;配对ID&gt;.json  成员写：入网请求；主机处理后删除
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>&lt;目录&gt;/&lt;配对ID&gt;/                             这一对的邮箱，和普通共享目录配对完全一样
+</code></pre></div>
+<p>入网码 = 入网 ID + 32 字节入网密钥 J。每一对的配对密钥由 J 派生：<code>K = HMAC-SHA256(J, "pair:" + 配对ID)</code>。</p>
+<p><strong>成员</strong>（塔台每轮，在 <code>join.json</code> 存在、不是模板、还没有来自这个入网 ID 的配对时）：</p>
+<ol>
+<li>读 <code>offer.json</code>，用 J 验签。读不到或验不过就记下原因（第 7 节），下一轮重试，指数退避。</li>
+<li>生成配对 ID，算出 K，写 <code>requests/&lt;配对ID&gt;.json</code>：本机节点 ID、命名规则（<code>{host}</code> 已填好）、协议和能力，用 K 签名。</li>
+<li>保存配对记录：对端是 offer 里的主机节点，状态直接是 <code>active</code>，记录带上入网 ID。主机还没处理请求时发出的消息先放在邮箱里，主机接受后照常取走。</li>
+</ol>
+<p><strong>主机</strong>（塔台每轮）：</p>
+<ol>
+<li>列 <code>requests/</code>，对每个请求算出 K 并验签；验不过的移到 <code>quarantine/</code> 并告警。</li>
+<li>按第 3 节定名字。一轮里的请求逐个处理，所以 <code>{n}</code> 不会分重。</li>
+<li>保存配对记录（<code>active</code>，带入网 ID），在邮箱里放 <code>welcome</code>，删除请求文件。</li>
+</ol>
+<p><strong>换码和停用：</strong> 主机再运行一次 <code>--standing</code> 就换一个新的入网 ID 和 J，删掉旧的 <code>join-&lt;旧ID&gt;/</code>。已经入网的成员不受影响（K 已经存在各自的配对记录里），用旧码的新实例入不了网，并报告原因。<code>reins link remove --standing</code> 停用入网码，不再接受新成员。一台主机同一时间只有一个入网码。</p>
+<p>不自动清理：没有持久卷的容器每次重建都是新实例，会分到新的序号，旧记录留在主机上。<code>reins link list</code> 显示每个成员多久没动静，用 <code>reins link remove</code> 清理。</p>
+<h2 id="6-范围">6. 范围<a class="headerlink" href="#6-范围" title="Permanent link">&para;</a></h2>
+<ul>
+<li>
+<p>容器要以和主机相同的 uid 运行：共享目录里的配对邮箱由成员创建，两边都要能写。</p>
+</li>
+<li>
+<p><strong>只做星形：</strong> 成员和主机互发消息。成员之间不能互发：配对是两两的，没有转发。要互发，就由主机上的会话中转，或者以后再做。</p>
+</li>
+<li><strong>不做远程启动：</strong> <code>wake</code> 照常由接收方决定。主机可以对某个成员 <code>--wake never</code>，规则和普通配对一样。</li>
+<li>只支持共享目录。SSH 那一边本来就不需要配对码，可以用脚本从能连的一方运行 <code>connect</code>。</li>
+</ul>
+<h2 id="7-让人和-ai-少排查">7. 让人和 AI 少排查<a class="headerlink" href="#7-让人和-ai-少排查" title="Permanent link">&para;</a></h2>
+<p>成员的 <code>reins link list</code> 在入网前后都给出一句话的状态：</p>
+<table>
+<thead>
+<tr>
+<th>状态</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>模板，不入网</td>
+<td>当前主机名等于模板的主机名；如果这是一个实例，别给它设和模板相同的 <code>--hostname</code></td>
+</tr>
+<tr>
+<td>等待共享目录</td>
+<td><code>&lt;目录&gt;</code> 不存在或读不到：没挂载，或 <code>REINS_LINK_DIR</code> 不对</td>
+</tr>
+<tr>
+<td>入网码无效</td>
+<td><code>offer.json</code> 不在或验不过：主机换了码，或码抄错了</td>
+</tr>
+<tr>
+<td>缺入网码</td>
+<td><code>join.json</code> 里没有，<code>REINS_LINK_CODE</code> 也没给</td>
+</tr>
+<tr>
+<td>已入网，等主机确认</td>
+<td>还没收到 <code>welcome</code>：主机的守护进程可能没在运行</td>
+</tr>
+<tr>
+<td>已入网</td>
+<td>主机的名字和本机在主机上的名字</td>
+</tr>
+</tbody>
+</table>
+<p>主机的 <code>reins link list</code> 显示入网码对应的目录、成员数，每个成员标注“入网码”。这些状态也进 <code>problems</code>，和断线原因走同一个通道。</p>
+<h2 id="8-威胁模型增补">8. 威胁模型增补<a class="headerlink" href="#8-威胁模型增补" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>威胁</th>
+<th>对策</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>T21</td>
+<td>入网码随镜像外泄</td>
+<td>入网码是凭证：拿到它又能写共享目录，就能入网。镜像不要公开；可以不打进镜像，改为启动时用 <code>REINS_LINK_CODE</code> 注入；泄露了就换码。码不写入日志，不在 <code>list</code> 里显示</td>
+</tr>
+<tr>
+<td>T22</td>
+<td>持码者冒充其他成员</td>
+<td>J 能派生每一对的 K，所以持码者能以任何成员的身份给主机发消息。入网码的成员来自同一个镜像、同一个主人，视为同一个信任组，文档写明；成员之间需要互不信任时不用入网码，用一次性配对。考虑过用 Diffie-Hellman 为每一对单独协商密钥，因为要多维护一段密码学代码而不做</td>
+</tr>
+<tr>
+<td>T23</td>
+<td>身份随镜像复制</td>
+<td>第 4 节：模板不生成身份；从实例 commit 的局限写进文档</td>
+</tr>
+<tr>
+<td>T24</td>
+<td>没有入网码的人写请求或伪造邀请</td>
+<td>请求和 <code>welcome</code> 用 K 签名，邀请用 J 签名，验不过的隔离并告警，和 T1 相同</td>
+</tr>
+</tbody>
+</table>
+<h2 id="9-验收">9. 验收<a class="headerlink" href="#9-验收" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>J1</td>
+<td>模板 <code>--on-start</code> 后守护进程继续运行，不生成身份；commit 出镜像，起两个容器：各自生成节点 ID，各自入网</td>
+</tr>
+<tr>
+<td>J2</td>
+<td>命名：预设规则得 <code>node-1</code>、<code>node-2</code>；<code>--as 'gpu-{n}'</code> 得 <code>gpu-1</code>；<code>{host}</code>；<code>REINS_NODE_NAME</code> 覆盖；固定名字重名时加后缀、不顶替；不合法的规则被拒绝；成员的 <code>list</code> 显示分到的名字</td>
+</tr>
+<tr>
+<td>J3</td>
+<td>容器重启、以及 <code>~/.reins</code> 在持久卷上的重建：不重新入网，名字和发件箱里的消息都在</td>
+</tr>
+<tr>
+<td>J4</td>
+<td>主机换码：已有成员照常收发；用旧码的新实例报“入网码无效”</td>
+</tr>
+<tr>
+<td>J5</td>
+<td>共享目录在两台机器上路径不同，用 <code>REINS_LINK_DIR</code> 解决；目录没挂载时报“等待共享目录”</td>
+</tr>
+<tr>
+<td>J6</td>
+<td>不带入网码伪造的请求、邀请和 <code>welcome</code> 被隔离，不产生配对</td>
+</tr>
+<tr>
+<td>J7</td>
+<td>入网码不出现在日志、<code>list</code>、错误信息里</td>
+</tr>
+<tr>
+<td>J8</td>
+<td>真实 Docker：commit 出的镜像起两个容器，共享宿主机目录，主机和两个成员之间双向收发，成员关闭时消息唤醒它们的会话</td>
+</tr>
+</tbody>
+</table>
+<p>J1 到 J7 用几个临时 <code>REINS_HOME</code> 和假主机名做单元测试，J8 在本机 Docker 上做一次真实验证。</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      <script id="__config" type="application/json">{"base": "../../..", "features": ["navigation.sections", "navigation.indexes", "toc.follow", "navigation.top", "navigation.footer", "search.suggest", "search.highlight", "content.code.copy", "content.action.edit"], "search": "../../../assets/javascripts/workers/search.973d3a69.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../../assets/javascripts/bundle.f55a23d4.min.js"></script>
+      
+    
+  </body>
+</html>

@@ -1346,7 +1346,7 @@
 </ul>
 <p><strong>不包含（第 1 版）：</strong></p>
 <ul>
-<li>图片、文件、语音；群聊；多人共用一个机器人</li>
+<li>语音、视频、贴纸；群聊；多人共用一个机器人</li>
 <li>一个机器人路由到多个会话（让秘书会话用 <code>reins send</code> 转给别人）</li>
 <li>Webhook：它需要监听端口，Reins 不监听任何端口</li>
 <li>其他平台（飞书、Slack、邮件）：接口按第 9 节留好，以后单独加</li>
@@ -1393,12 +1393,13 @@
 <li><strong>唤醒：</strong> 和本机消息一样，会话不在就按它的 Harness 规则拉起；<code>--wake never</code> 的 bridge 只进收件箱。</li>
 <li><strong>对话：</strong> 你在 Telegram 里“回复”机器人发的某条消息，就接在那条消息所在的对话后面；直接发的新消息开一个新对话。来自人的消息 <code>hop</code> 总是 0：防止无限对话的 <code>hop</code> 是给 Agent 互相回复用的，不该限制你。</li>
 <li><strong>限额：</strong> 每个 bridge 收进来的消息按“同一发送方每分钟”的限额计（发送方记作 <code>me@&lt;名字&gt;</code>），防止有人拿到你的 Telegram 后刷屏。</li>
-<li><strong>非文字消息：</strong> 第 1 版不转发，机器人回一句“目前只支持文字”。</li>
+<li><strong>图片和文件（第 1.1 版）：</strong> 照片取最大的尺寸，文件保留原名（只取文件名部分，超过 200 字节时截短、保留扩展名），下载到 <code>link/attachments/&lt;bridge&gt;/</code>，权限 0600，再写 inbound；消息的 <code>refs</code> 里是它们的路径，正文是说明文字（没有说明时写成 <code>[photo: photo.jpg]</code>）。超过 20 MB（机器人能下载的上限）的回一句“文件太大”，不投递。语音、视频、贴纸回一句“暂不支持”。</li>
 </ul>
 <h2 id="6-发会话--telegram">6. 发：会话 → Telegram<a class="headerlink" href="#6-发会话--telegram" title="Permanent link">&para;</a></h2>
 <ul>
 <li><code>reins send me@secretary</code> 经过同样的准入和限额（发送会话每分钟、这对收发每小时），写进 <code>link/outbox/secretary/</code>，轮询进程调 <code>sendMessage</code> 发出。</li>
 <li><strong>格式：</strong> 按纯文本发送，不用 Markdown 或 HTML 解析模式，避免正文里的符号把消息弄坏。超过 Telegram 4096 字符上限的自动分成几条，按顺序发。</li>
+<li><strong>附件（第 1.1 版）：</strong> <code>reins send</code>/<code>reply</code> 的 <code>--attach FILE</code>（可重复，最多 10 个，每个 50 MB）。准入时先检查文件，再复制一份到 <code>link/attachments/&lt;bridge&gt;/out-&lt;消息ID&gt;/&lt;序号&gt;/</code>（同名文件互不覆盖），发出的就是发送那一刻的内容。只有附件、没有正文时，<code>--subject</code> 作为说明，否则不加说明。正文和每个文件各算一段，每发完一段就记进 outbox 记录；中途失败后重试只发剩下的段。10 MB 以内的 jpg/png/webp 用 <code>sendPhoto</code>，其他用 <code>sendDocument</code>；1024 字符以内的正文作为第一个文件的说明，更长的先单独发正文。<code>--attach</code> 只对 bridge 有效，发给会话或其他机器会被拒绝。附件按消息的保留期清理（按文件夹时间；守护进程停机超过整个保留期这种情况不另作处理）。</li>
 <li><strong>状态：</strong> Telegram 接受后记为 <code>published</code>，并记下它返回的 <code>message_id</code>，用于把你的回复接回对话。Telegram 没有已读回执，所以不会有 <code>acked</code>。</li>
 <li><strong>失败：</strong> 网络或代理问题会重试，退避方式和跨机器一样；令牌失效、被你在 Telegram 里屏蔽这类不会自己好的错误，消息记为 <code>failed</code>，原因写明。</li>
 </ul>

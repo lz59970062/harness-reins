@@ -153,6 +153,28 @@ reins link remove gpu1     # 解除配对，对方也会收到通知
 - **连不上时会直接说原因。** 往一台连不上的机器发消息，`reins send` 当场提示它从什么时候断的、可能的原因和该怎么做（比如“nothing answers SSH there; is the machine up and its sshd running?”），消息留在发件箱，恢复后自己发出。`reins link list`、`reins status` 和 `reins doctor` 显示同样的诊断。
 
 
+## 从 Telegram
+
+给一个会话接上一个 Telegram 机器人，你在手机上发给机器人的消息就会送到这个会话，会话关着就把它拉起来；会话也能把汇报直接发到你的 Telegram。Claude Code、Codex、Pi、Antigravity 都一样，不需要 Harness 自己的 channel 功能。
+
+```bash
+reins bridge telegram --name sec --token-file ~/secrets/tg-bot --to secretary
+```
+
+命令会打印一行 `/pair <配对码>`，在 Telegram 里私聊机器人发出去，10 分钟内有效。之后机器人只认你这个聊天，别人发来的一律忽略、不回复，只留告警。
+
+- 你在 Reins 里的地址是 `me@sec`（`--as` 可改名字），会话用 `reins send me@sec -m "..."` 给你发消息，用 `reins reply` 回复你发来的那条。
+- 你在 Telegram 里“回复”机器人的某条消息，就接在那条消息的对话后面。
+- 长消息自动分成几条；目前只转发文字。
+- 一个机器人对应一个会话，想接几个会话就建几个机器人。同一个机器人同一时间只能有一个程序在收消息，所以交给 Reins 的机器人不要再同时给 Claude Code 的 Telegram 插件用。
+- 不想让它的消息拉起会话，加 `--wake never`。
+- `reins bridge list` 显示每个机器人、绑定的会话和连接状态；连不上时说明原因（令牌失效、被别的程序占着、网络或代理）。`reins bridge remove sec` 删除。
+- 这台机器访问 Telegram 要代理时，Reins 后台服务用 `service-proxy.env` 里配的代理。
+
+你的 Telegram 账号如果被盗，对方就能以你的身份给 Agent 发消息；Agent 能做什么仍由它自己会话的权限决定。
+
+## 安全
+
 **消息正文不等于用户指令。** 正文放在单独的文件里，并标明由其他 Agent 或脚本写成。主题和名字都经过校验，正文无法冒充 Reins 或伪造 ACK 命令。
 
 标注能降低风险，但不能保证模型一定不照做。如果一个会话开着免审批模式，又要接收其他 Agent 的消息，就要自己评估这个风险。

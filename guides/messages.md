@@ -142,7 +142,7 @@ reins link connect --dir /workspace/.reins_link --via hub        # here: the abs
 reins link connect --dir /workspace/.reins_link --code <code>    # gpu2: as for any shared directory
 ```
 
-From then on `reins send reviewer@gpu2` arrives directly, and replies come straight back. Hub only stores the files: it keeps neither the pairing nor its key, so it cannot forge a message, though an account on hub that can read the directory can read the text, as with any shared directory. Hub needs a Reins that has `--via` (`_link-box --dir`); if it is too old, `reins link list` says to upgrade it there. The SSH command can be swapped for a multi-hop wrapper with `REINS_SSH`, as for `reins link connect HOST`.
+From then on `reins send reviewer@gpu2` arrives directly, and replies come straight back. Hub only stores the files: it keeps neither the pairing nor its key, so it cannot forge a message, though an account on hub that can read the directory can read the text, as with any shared directory. The account you log in as on hub and the one on gpu2 must have the same uid. Hub needs a Reins that has `--via` (`_link-box --dir`); if it is too old, `reins link list` says to upgrade it there. The SSH command can be swapped for a multi-hop wrapper with `REINS_SSH`, as for `reins link connect HOST`.
 
 **Join from an image** when one image starts on many machines: each container joins and names itself, with no pairing one by one. On a machine that runs for good and sees the shared directory, open a join code:
 

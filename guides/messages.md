@@ -135,6 +135,15 @@ reins link connect --dir /mnt/shared/reins-link --code <code>  # second machine,
 
 The pairing code holds the pair's key and works once; pass it on yourself. From then on every file in the directory is signed with that key, and a file anyone else puts there is never read. Message text in the directory is not encrypted, so use it only when every account that can read the directory is yours. Both machines must use the same OS account (the same uid) for it.
 
+**When only a machine in between sees the shared directory**: say this machine can SSH to hub, hub and gpu2 share `/workspace`, and nothing connects this machine to gpu2. Nothing needs to relay through hub: this machine reads and writes the shared directory on hub over SSH and pairs with gpu2 directly:
+
+```bash
+reins link connect --dir /workspace/.reins_link --via hub        # here: the absolute path as hub sees it
+reins link connect --dir /workspace/.reins_link --code <code>    # gpu2: as for any shared directory
+```
+
+From then on `reins send reviewer@gpu2` arrives directly, and replies come straight back. Hub only stores the files: it keeps neither the pairing nor its key, so it cannot forge a message, though an account on hub that can read the directory can read the text, as with any shared directory. Hub needs a Reins that has `--via` (`_link-box --dir`); if it is too old, `reins link list` says to upgrade it there. The SSH command can be swapped for a multi-hop wrapper with `REINS_SSH`, as for `reins link connect HOST`.
+
 **Join from an image** when one image starts on many machines: each container joins and names itself, with no pairing one by one. On a machine that runs for good and sees the shared directory, open a join code:
 
 ```bash

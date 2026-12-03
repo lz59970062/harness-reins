@@ -1583,17 +1583,22 @@
 <a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--code<span class="w"> </span>&lt;配对码&gt;<span class="w">  </span><span class="c1"># 第二台：用它自己看到的路径</span>
 </code></pre></div>
 <p>配对码里有这对机器的密钥，只能用一次，请自己转给对方。之后目录里的每个文件都带这个密钥的签名，没有密钥的人放进来的文件不会被读取。目录里的消息正文是明文，所以只用在所有能读这个目录的账号都是你自己的时候。两边要用同一个系统账号（同一个 uid）访问它。</p>
+<p><strong>共享目录只在中间那台机器上</strong>：比如本机能 SSH 到 hub，hub 和 gpu2 共享 <code>/workspace</code>，本机和 gpu2 之间不通。不用让 hub 转发，本机通过 SSH 读写 hub 上的共享目录，直接和 gpu2 配对：</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/workspace/.reins_link<span class="w"> </span>--via<span class="w"> </span>hub<span class="w">          </span><span class="c1"># 本机：路径写 hub 上看到的绝对路径</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/workspace/.reins_link<span class="w"> </span>--code<span class="w"> </span>&lt;配对码&gt;<span class="w">     </span><span class="c1"># gpu2：和普通共享目录一样</span>
+</code></pre></div>
+<p>之后 <code>reins send reviewer@gpu2</code> 直接送达，回复也直接回来。hub 只存文件，不保存这对机器的配对和密钥，也就伪造不了消息；但 hub 上能读这个目录的账号能看到正文，和普通共享目录一样。hub 上的 Reins 要支持 <code>--via</code>（<code>_link-box --dir</code>）；版本太旧时，<code>reins link list</code> 会提示去 hub 上升级。本机发出的 SSH 命令和 <code>reins link connect HOST</code> 一样，可以用 <code>REINS_SSH</code> 换成多跳的包装脚本。</p>
 <p><strong>从镜像自动入网</strong>：一个镜像在多台机器上启动，每个容器自己入网、自己起名，不用逐台配对。在一台长期运行、能看到共享目录的机器上开一个入网码：</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--standing
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--standing
 </code></pre></div>
 <p>在做镜像的容器里运行一次，然后 commit：</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--code<span class="w"> </span>&lt;入网码&gt;<span class="w"> </span>--on-start<span class="w"> </span>--as<span class="w"> </span><span class="s1">'gpu-{n}'</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--code<span class="w"> </span>&lt;入网码&gt;<span class="w"> </span>--on-start<span class="w"> </span>--as<span class="w"> </span><span class="s1">'gpu-{n}'</span>
 </code></pre></div>
 <p>这个容器从此是模板，自己不入网。镜像每在一台机器上启动一次，就作为新机器入网，依次叫 <code>gpu-1</code>、<code>gpu-2</code>……重启、或 <code>~/.reins</code> 在持久卷上的重建，名字都不变。启动时可以用环境变量改：<code>REINS_NODE_NAME</code>（这一台的名字或规则，<code>{host}</code> 是主机名）、<code>REINS_LINK_CODE</code>（入网码，这样镜像里就不含它）、<code>REINS_LINK_DIR</code>（这台机器上共享目录的路径）。容器要以和主机相同的 uid 运行，daemon 要随容器启动（前台 <code>reins daemon</code>）。入网码就是凭证，镜像不要公开；再运行一次 <code>--standing</code> 换新码，<code>reins link remove --standing</code> 停用。入网的机器只和主机互发消息。</p>
 <p><strong>查看和解除：</strong></p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>reins<span class="w"> </span>link<span class="w"> </span>list<span class="w">            </span><span class="c1"># 配对的机器、对方的会话、最近一次连通和错误</span>
-<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>reins<span class="w"> </span>session<span class="w"> </span>list<span class="w">         </span><span class="c1"># 对方的会话也在里面，名字带 @机器</span>
-<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>reins<span class="w"> </span>link<span class="w"> </span>remove<span class="w"> </span>gpu1<span class="w">     </span><span class="c1"># 解除配对，对方也会收到通知</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>reins<span class="w"> </span>link<span class="w"> </span>list<span class="w">            </span><span class="c1"># 配对的机器、对方的会话、最近一次连通和错误</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>reins<span class="w"> </span>session<span class="w"> </span>list<span class="w">         </span><span class="c1"># 对方的会话也在里面，名字带 @机器</span>
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>reins<span class="w"> </span>link<span class="w"> </span>remove<span class="w"> </span>gpu1<span class="w">     </span><span class="c1"># 解除配对，对方也会收到通知</span>
 </code></pre></div>
 <p><strong>几点不同：</strong></p>
 <ul>
@@ -1605,7 +1610,7 @@
 </ul>
 <h2 id="从-telegram">从 Telegram<a class="headerlink" href="#从-telegram" title="Permanent link">&para;</a></h2>
 <p>给一个会话接上一个 Telegram 机器人，你在手机上发给机器人的消息就会送到这个会话，会话关着就把它拉起来；会话也能把汇报直接发到你的 Telegram。Claude Code、Codex、Pi、Antigravity 都一样，不需要 Harness 自己的 channel 功能。</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>reins<span class="w"> </span>bridge<span class="w"> </span>telegram<span class="w"> </span>--name<span class="w"> </span>sec<span class="w"> </span>--token-file<span class="w"> </span>~/secrets/tg-bot<span class="w"> </span>--to<span class="w"> </span>secretary
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>reins<span class="w"> </span>bridge<span class="w"> </span>telegram<span class="w"> </span>--name<span class="w"> </span>sec<span class="w"> </span>--token-file<span class="w"> </span>~/secrets/tg-bot<span class="w"> </span>--to<span class="w"> </span>secretary
 </code></pre></div>
 <p>命令会打印一行 <code>/pair &lt;配对码&gt;</code>，在 Telegram 里私聊机器人发出去，10 分钟内有效。之后机器人只认你这个聊天，别人发来的一律忽略、不回复，只留告警。</p>
 <ul>

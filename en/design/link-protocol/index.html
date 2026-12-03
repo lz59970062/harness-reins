@@ -1877,8 +1877,14 @@
 <td>自己的 <code>~/.reins/link/mailboxes/&lt;配对ID&gt;/</code></td>
 <td>直接读写本地路径（<code>DirMailbox</code>）</td>
 </tr>
+<tr>
+<td>共享目录，经 SSH（<code>--via 主机</code>）</td>
+<td>主机上看到的 <code>&lt;共享目录&gt;/&lt;配对ID&gt;/</code></td>
+<td>通过 <code>ssh 主机 reins _link-box --dir &lt;邮箱根&gt;</code>（<code>SshMailbox</code> 带路径）；对端照常用 <code>DirMailbox</code></td>
+</tr>
 </tbody>
 </table>
+<p><code>--via</code> 用于共享目录只挂在中间某台机器上、本节点只能 SSH 到它的情况。它仍然是一次共享目录配对：握手、密钥、签名都在本节点和对端之间，中间那台只执行文件操作，不保存配对记录、不持有密钥，所以既不是对端，也伪造不了文件（不变量 3）。它的 <code>_link-box --dir</code> 只接受名字是配对 ID 的绝对路径、请求里的 <code>pair</code> 必须与之一致，<code>--create</code> 只在已存在的共享目录里建这一层；受限钥匙（<code>--pair</code>）不能用它。</p>
 <p>两种实现提供同一组操作，<code>batch</code> 让 SSH 一次往返完成整轮：</p>
 <table>
 <thead>
@@ -1973,6 +1979,7 @@
 <li>B 用配对码里的密钥验 <code>offer.json</code>，写签名的 <code>hello/accept.json</code>，保存配对记录。</li>
 <li>A 的 <code>_link-sync</code> 验过 <code>accept.json</code> 后把配对记录从等待改为可用，删掉 <code>hello/</code>。</li>
 </ol>
+<p><strong>共享目录在 SSH 主机上（<code>--via 主机</code>）：</strong> 步骤同上，只是本节点对 <code>hello/</code> 和之后的格子的读写都经 <code>ssh 主机 reins _link-box --dir</code>。路径必须是主机上的绝对路径。发起方等待对方接受时每 10 秒看一次（每次一个 SSH 往返）。</p>
 <p><strong>商定的内容：</strong> 双方节点 ID、各自给对方的别名（默认取对方主机名，<code>--name</code> 可改）、共同的最高协议版本、能力的交集（第 3 版只有 <code>message</code>、<code>receipt</code>、<code>names</code>）、配对密钥。<code>wake</code> 不商定，它只是接收方自己的设置。</p>
 <p><strong>重新握手：</strong> 已经配对的机器不能直接再 <code>connect</code>，要先 <code>reins link remove</code>，再 <code>connect</code>，换新密钥。对方那边如果还留着旧配对（比如解除时没能通知到它），新的握手会替换它，规则和解除配对一样：在路上的消息不投递，没送出的标成 <code>failed</code>。协议版本不兼容时，<code>_link-sync</code> 停止搬运，<code>reins link list</code> 显示两边的版本，消息留在发件箱。</p>
 <p><strong>解除配对：</strong> <code>reins link remove hub</code> 先删本地配对记录（之后本节点不再发任何文件，发件箱里没送出的消息记为 <code>failed</code>），再通知对方。共享目录和 SSH 搬运方往邮箱放一个签名的 <code>bye</code>，对方收到后也删除它的配对记录。SSH 被连方直接删掉邮箱：搬运方下次连上时得到 <code>unknown_peer</code>，就把自己这边的配对标成 <code>gone</code> 并留下告警，所以没有会丢的 <code>bye</code>。不管哪种，塔台都先把已经取回的文件导入完，再删除配对记录。已收到的消息都不受影响；解除配对那一刻还在路上的消息不投递，发送方那边记为 <code>failed</code>。</p>

@@ -143,7 +143,7 @@ reins link connect --dir /workspace/.reins_link --via hub          # 本机：�
 reins link connect --dir /workspace/.reins_link --code <配对码>     # gpu2：和普通共享目录一样
 ```
 
-之后 `reins send reviewer@gpu2` 直接送达，回复也直接回来。hub 只存文件，不保存这对机器的配对和密钥，也就伪造不了消息；但 hub 上能读这个目录的账号能看到正文，和普通共享目录一样。hub 上的 Reins 要支持 `--via`（`_link-box --dir`）；版本太旧时，`reins link list` 会提示去 hub 上升级。本机发出的 SSH 命令和 `reins link connect HOST` 一样，可以用 `REINS_SSH` 换成多跳的包装脚本。
+之后 `reins send reviewer@gpu2` 直接送达，回复也直接回来。hub 只存文件，不保存这对机器的配对和密钥，也就伪造不了消息；但 hub 上能读这个目录的账号能看到正文，和普通共享目录一样。本机登录 hub 用的账号要和 gpu2 上的账号是同一个 uid。hub 上的 Reins 要支持 `--via`（`_link-box --dir`）；版本太旧时，`reins link list` 会提示去 hub 上升级。本机发出的 SSH 命令和 `reins link connect HOST` 一样，可以用 `REINS_SSH` 换成多跳的包装脚本。
 
 **从镜像自动入网**：一个镜像在多台机器上启动，每个容器自己入网、自己起名，不用逐台配对。在一台长期运行、能看到共享目录的机器上开一个入网码：
 

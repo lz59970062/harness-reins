@@ -66,7 +66,7 @@ _CAUSES = (
     (r"unrecognized arguments: --dir", "Reins on {where} is too old to keep a shared-directory mailbox for "
                                        "this machine (--via); upgrade it there"),
     (r"unsupported_version", "the two machines speak different protocol versions; upgrade Reins on both"),
-    (r"shared directory", "the shared directory is not there; is it mounted on this machine?"),
+    (r"shared directory", "the shared directory is not there; is it mounted (here, or with --via on that host)?"),
     (r"No space left|Disk quota", "a disk is full"),
 )
 

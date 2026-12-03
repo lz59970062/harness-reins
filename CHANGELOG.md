@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.3 — 2026-12-03
 
 - Pair through a shared directory that only a machine in between sees: `reins link connect --dir PATH --via HOST`
   reads and writes the pair's mailbox in PATH on SSH host HOST, and the other machine joins with the plain

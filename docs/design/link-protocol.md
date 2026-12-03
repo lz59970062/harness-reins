@@ -252,6 +252,9 @@ reins session unregister reviewer
 | 共享目录 | `<共享目录>/<配对ID>/` | 双方都直接读写本地路径（`DirMailbox`） |
 | SSH，本节点是连接方 | 被连方的 `~/.reins/link/mailboxes/<配对ID>/` | 通过 `ssh 主机 reins _link-box`（`SshMailbox`） |
 | SSH，本节点是被连方 | 自己的 `~/.reins/link/mailboxes/<配对ID>/` | 直接读写本地路径（`DirMailbox`） |
+| 共享目录，经 SSH（`--via 主机`） | 主机上看到的 `<共享目录>/<配对ID>/` | 通过 `ssh 主机 reins _link-box --dir <邮箱根>`（`SshMailbox` 带路径）；对端照常用 `DirMailbox` |
+
+`--via` 用于共享目录只挂在中间某台机器上、本节点只能 SSH 到它的情况。它仍然是一次共享目录配对：握手、密钥、签名都在本节点和对端之间，中间那台只执行文件操作，不保存配对记录、不持有密钥，所以既不是对端，也伪造不了文件（不变量 3）。它的 `_link-box --dir` 只接受名字是配对 ID 的绝对路径、请求里的 `pair` 必须与之一致，`--create` 只在已存在的共享目录里建这一层；受限钥匙（`--pair`）不能用它。
 
 两种实现提供同一组操作，`batch` 让 SSH 一次往返完成整轮：
 
@@ -305,6 +308,8 @@ reins link connect --dir /mnt/shared/reins-link --code <码>  # B
 1. A 生成配对 ID 和配对密钥，在 `<目录>/<配对ID>/hello/offer.json` 写下签名的 `hello`，打印配对码（配对 ID 加密钥）。配对码由人通过可信渠道传给 B。
 2. B 用配对码里的密钥验 `offer.json`，写签名的 `hello/accept.json`，保存配对记录。
 3. A 的 `_link-sync` 验过 `accept.json` 后把配对记录从等待改为可用，删掉 `hello/`。
+
+**共享目录在 SSH 主机上（`--via 主机`）：** 步骤同上，只是本节点对 `hello/` 和之后的格子的读写都经 `ssh 主机 reins _link-box --dir`。路径必须是主机上的绝对路径。发起方等待对方接受时每 10 秒看一次（每次一个 SSH 往返）。
 
 **商定的内容：** 双方节点 ID、各自给对方的别名（默认取对方主机名，`--name` 可改）、共同的最高协议版本、能力的交集（第 3 版只有 `message`、`receipt`、`names`）、配对密钥。`wake` 不商定，它只是接收方自己的设置。
 

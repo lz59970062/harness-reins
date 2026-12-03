@@ -6,14 +6,16 @@ pair key, and saves the result as ``link/peers/<alias>.json``.
 
 Over SSH the account itself proves who connects, so one command pairs. A shared
 directory can be written by anyone who can reach it, so its pairing code carries
-the key that every later file is signed with.
+the key that every later file is signed with. With ``--via HOST`` the shared
+directory is one only HOST sees: this machine reads and writes it over SSH, and
+HOST stores the files without knowing the key.
 """
 from __future__ import annotations
 
 import json
 import shutil
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Mapping, Optional
 
 from ..core import linkwire, results
@@ -143,46 +145,79 @@ def serve_hello(queue: Path, request: object) -> dict[str, object]:
 
 # Shared directory -----------------------------------------------------------------
 
-def invite_dir(queue: Path, directory: str, *, alias: Optional[str] = None, wake: str = "resume") -> tuple[dict[str, object], str]:
-    """Offer a pairing in ``directory``; the code it returns is what the other machine joins with."""
-    base = Path(directory).expanduser()
-    if not base.is_dir():
+def dir_mailbox(path: str, via: Optional[str] = None) -> mailbox.Mailbox:
+    """The pair directory ``path``: on this machine, or with ``via`` on the SSH host that sees it."""
+    if via:
+        return mailbox.SshMailbox(via, PurePosixPath(path).name, path=path)
+    return mailbox.DirMailbox(Path(path))
+
+
+def _via(peer: Mapping[str, object]) -> Optional[str]:
+    return str(peer["via"]) if peer.get("via") else None
+
+
+def _pair_root(directory: str, pair: str, via: Optional[str]) -> str:
+    if not via:
+        return str(Path(directory).expanduser().absolute() / pair)
+    base = PurePosixPath(directory)
+    if not base.is_absolute() or ".." in base.parts:
+        raise Refused("invalid_record", f"with --via, give the shared directory as an absolute path on {via}")
+    return str(base / pair)
+
+
+def _where(via: Optional[str]) -> dict[str, object]:
+    return {"via": via} if via else {}
+
+
+def invite_dir(queue: Path, directory: str, *, alias: Optional[str] = None, wake: str = "resume",
+               via: Optional[str] = None) -> tuple[dict[str, object], str]:
+    """Offer a pairing in ``directory`` (on SSH host ``via``, if given); the returned code is what the other
+    machine joins with."""
+    if not via and not Path(directory).expanduser().is_dir():
         raise Refused("invalid_record", f"{directory} is not a directory on this machine")
     node = _node(queue)
     pair, key = linkwire.new_pair_id(), linkwire.new_key()
-    root = base.absolute() / pair
+    root = _pair_root(directory, pair, via)
     offer = linkwire.signed(key, linkwire.hello(node, linkwire.own_alias(), pair=pair))
-    root.mkdir()
-    mailbox.DirMailbox(root).put("hello", "offer.json", linkwire.canonical(offer))
+    box = dir_mailbox(root, via)
+    if isinstance(box, mailbox.SshMailbox):
+        box.create()
+    else:
+        Path(root).mkdir()
+    box.put("hello", "offer.json", linkwire.canonical(offer))
     guard = link.lock(queue)
     try:
         name = _free_alias(queue, alias, None) if alias else _free_alias(queue, PENDING_PREFIX + pair[2:10], None)
         record = _record(alias=name, node=None, pair=pair, key=key, protocol=None, features=[], transport="dir",
-                         role="dir", state="pending", wake=wake, path=str(root), chosen=alias is not None)
+                         role="dir", state="pending", wake=wake, path=root, chosen=alias is not None,
+                         **_where(via))
         link.save_peer(queue, record)
     finally:
         queue_store.release_owner_lock(guard, remove=False)
     return record, linkwire.pair_code(pair, key)
 
 
-def _read_hello(root: Path, name: str, key: str, kind: str, pair: str) -> Optional[dict[str, object]]:
-    data = mailbox.DirMailbox(root).get("hello", name)
+def _read_hello(box: mailbox.Mailbox, root: str, name: str, key: str, kind: str,
+                pair: str) -> Optional[dict[str, object]]:
+    data = box.get("hello", name)
     if data is None:
         return None
     try:
         record = json.loads(data.decode("utf-8"))
     except (UnicodeError, ValueError):
-        raise Refused("invalid_record", f"{root / 'hello' / name} is not JSON") from None
+        raise Refused("invalid_record", f"{root}/hello/{name} is not JSON") from None
     if not isinstance(record, dict) or not linkwire.verify(key, record) or record.get("pair") != pair:
         raise Refused("identity_mismatch", "the pairing code does not match what is in that directory")
     return linkwire.check_hello(record, kind)
 
 
-def join_dir(queue: Path, directory: str, code: str, *, alias: Optional[str] = None, wake: str = "resume") -> dict[str, object]:
-    """Accept the pairing another machine offered in ``directory`` with ``code``."""
+def join_dir(queue: Path, directory: str, code: str, *, alias: Optional[str] = None, wake: str = "resume",
+             via: Optional[str] = None) -> dict[str, object]:
+    """Accept the pairing another machine offered in ``directory`` (on SSH host ``via``, if given) with ``code``."""
     pair, key = linkwire.parse_pair_code(code)
-    root = Path(directory).expanduser().absolute() / pair
-    offer = _read_hello(root, "offer.json", key, "hello", pair)
+    root = _pair_root(directory, pair, via)
+    box = dir_mailbox(root, via)
+    offer = _read_hello(box, root, "offer.json", key, "hello", pair)
     if offer is None:
         raise Refused("unknown_peer", f"no pairing offer {pair} in {directory}: is it the same shared directory, and "
                                       "has the code been used already?")
@@ -193,9 +228,9 @@ def join_dir(queue: Path, directory: str, code: str, *, alias: Optional[str] = N
     accept = linkwire.signed(key, {"schema": linkwire.LINK_SCHEMA, "kind": "accept", "node": node,
                                    "name": linkwire.own_alias(), "pair": pair, "protocol": protocol,
                                    "features": features})
-    if not mailbox.DirMailbox(root).put("hello", "accept.json", linkwire.canonical(accept)):
+    if not box.put("hello", "accept.json", linkwire.canonical(accept)):
         # Someone accepted already. If it was this machine (it stopped before saving), finish now.
-        earlier = _read_hello(root, "accept.json", key, "accept", pair)
+        earlier = _read_hello(box, root, "accept.json", key, "accept", pair)
         if earlier is None or earlier.get("node") != node:
             raise Refused("invalid_record", "this pairing code has been used already")
         protocol, features = int(earlier["protocol"]), list(earlier.get("features") or [])
@@ -207,7 +242,8 @@ def join_dir(queue: Path, directory: str, code: str, *, alias: Optional[str] = N
         kept = _replace(queue, str(offer["node"]))
         name = _free_alias(queue, alias or kept or linkwire.alias_from(str(offer["name"])), None)
         record = _record(alias=name, node=str(offer["node"]), pair=pair, key=key, protocol=protocol, features=features,
-                         transport="dir", role="dir", state="active", wake=wake, path=str(root))
+                         transport="dir", role="dir", state="active", wake=wake, path=root,
+                         **_where(via))
         link.save_peer(queue, record)
         return record
     finally:
@@ -219,8 +255,9 @@ def finish_dir(queue: Path, alias: str) -> Optional[str]:
     peer = link.load_peer(queue, alias)
     if peer is None or peer.get("state") != "pending":
         return None
-    root, key, pair = Path(str(peer["path"])), str(peer["key"]), str(peer["pair"])
-    accept = _read_hello(root, "accept.json", key, "accept", pair)
+    root, key, pair = str(peer["path"]), str(peer["key"]), str(peer["pair"])
+    box = dir_mailbox(root, _via(peer))
+    accept = _read_hello(box, root, "accept.json", key, "accept", pair)
     if accept is None:
         return None
     protocol = accept.get("protocol")
@@ -242,7 +279,7 @@ def finish_dir(queue: Path, alias: str) -> Optional[str]:
         link.save_peer(queue, record)
     finally:
         queue_store.release_owner_lock(guard, remove=False)
-    mailbox.DirMailbox(root).remove("hello", list(mailbox.HELLO_FILES))  # the code is used up
+    box.remove("hello", list(mailbox.HELLO_FILES))  # the code is used up
     return name
 
 
@@ -250,7 +287,7 @@ def finish_dir(queue: Path, alias: str) -> Optional[str]:
 
 def open_mailbox(queue: Path, peer: Mapping[str, object]) -> mailbox.Mailbox:
     if peer.get("transport") == "dir":
-        return mailbox.DirMailbox(Path(str(peer["path"])))
+        return dir_mailbox(str(peer["path"]), _via(peer))
     if peer.get("role") == "host":
         return mailbox.DirMailbox(link.mailbox_root(queue, str(peer["pair"])))
     return mailbox.SshMailbox(str(peer["host"]), str(peer["pair"]))

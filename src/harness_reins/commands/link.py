@@ -42,6 +42,10 @@ def connect(args: argparse.Namespace) -> int:
     try:
         if args.dir and args.host:
             raise Refused("invalid_record", "give either an SSH host or --dir, not both")
+        if args.via and not args.dir:
+            raise Refused("invalid_record", "--via HOST goes with --dir PATH: the shared directory as HOST sees it")
+        if args.via and (args.standing or args.on_start):
+            raise Refused("invalid_record", "--via works for a pairing code, not with --standing or --on-start")
         wake = args.wake or "resume"  # as on one machine: a closed session is started when its harness allows it
         if (args.standing or args.on_start) and not args.dir:
             raise Refused("invalid_record", "--standing and --on-start go with --dir PATH, the shared directory")
@@ -72,10 +76,13 @@ def connect(args: argparse.Namespace) -> int:
             _daemon_note(queue)
             return 0
         elif args.dir and args.code:
-            peer = peering.join_dir(queue, args.dir, args.code, alias=args.name, wake=wake)
-            print(f"Paired with {peer['alias']} through {args.dir}. Send to its sessions as NAME@{peer['alias']}.")
+            peer = peering.join_dir(queue, args.dir, args.code, alias=args.name, wake=wake, via=args.via)
+            through = f"{args.dir} on {args.via}" if args.via else args.dir
+            print(f"Paired with {peer['alias']} through {through}. Send to its sessions as NAME@{peer['alias']}.")
         elif args.dir:
-            peer, code = peering.invite_dir(queue, args.dir, alias=args.name, wake=wake)
+            peer, code = peering.invite_dir(queue, args.dir, alias=args.name, wake=wake, via=args.via)
+            if args.via:
+                print(f"Offered the pairing in {args.dir} on {args.via}; this machine reads and writes it over SSH.")
             print("On the other machine, run (with its own path to the same shared directory):")
             print(f"  reins link connect --dir {args.dir} --code {code}")
             print("This pairing code holds the pair's key: pass it on by hand, and only once. The pairing finishes "
@@ -116,6 +123,12 @@ def connect(args: argparse.Namespace) -> int:
     return 0
 
 
+def _dir_where(peer: dict) -> str:
+    if not peer.get("path"):
+        return ""
+    return f"{peer['path']} (on {peer['via']}, over SSH)" if peer.get("via") else str(peer["path"])
+
+
 def _is_alias(text: str) -> bool:
     try:
         linkwire.validate_alias(text)
@@ -140,7 +153,7 @@ def list_peers(args: argparse.Namespace) -> int:
         rows.append({
             "alias": alias, "node": peer.get("node"), "state": peer.get("state"),
             "transport": peer.get("transport"), "role": peer.get("role"),
-            "where": peer.get("host") or peer.get("path") or "connects to this machine",
+            "where": peer.get("host") or _dir_where(peer) or "connects to this machine",
             "wake": peer.get("wake"), "protocol": peer.get("protocol"), "paired_at": peer.get("paired_at"),
             "running": link_sync.running(queue, alias),
             "waiting_to_send": len(link.spool_files(link.outbox(queue, alias))),
@@ -235,9 +248,14 @@ def box(args: argparse.Namespace) -> int:
     except (UnicodeError, ValueError):
         print(json.dumps({"error": "the request is not JSON"}))
         return 0
-    if args.hello:
+    if args.dir:
+        if args.pair or args.hello:  # a key restricted to one SSH mailbox stays restricted to it
+            answer: object = {"error": "this key may only use its own mailbox", "code": "permission_denied"}
+        else:
+            answer = mailbox.serve_dir(args.dir, request, create=args.create)
+    elif args.hello:
         if args.pair:
-            answer: object = {"error": "this key may only use its mailbox, not pair again", "code": "permission_denied"}
+            answer = {"error": "this key may only use its mailbox, not pair again", "code": "permission_denied"}
         else:
             queue_store.ensure_daemon_dirs(queue)
             answer = peering.serve_hello(queue, request)
@@ -272,6 +290,10 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     connect_parser.add_argument("host", nargs="?", help="An SSH destination this machine can reach, as for `ssh`")
     connect_parser.add_argument("--dir", help="A directory both machines see; the first machine gets a pairing code")
     connect_parser.add_argument("--code", help="With --dir: the code the other machine printed")
+    connect_parser.add_argument("--via", metavar="HOST",
+                                help="With --dir: the shared directory is on SSH host HOST, not on this machine. "
+                                     "This machine reads and writes it over SSH; HOST only stores the files, "
+                                     "knows no key, and needs a Reins that has --via too")
     connect_parser.add_argument("--name", help="What to call the other machine here (default: its host name)")
     connect_parser.add_argument("--wake", choices=linkwire.WAKE_MODES,
                                 help="resume (default): its messages start a closed session as messages on this "
@@ -297,6 +319,8 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     box_parser = sub.add_parser("_link-box", help=argparse.SUPPRESS)
     box_parser.add_argument("--hello", action="store_true", help=argparse.SUPPRESS)
     box_parser.add_argument("--pair", help=argparse.SUPPRESS)
+    box_parser.add_argument("--dir", help=argparse.SUPPRESS)
+    box_parser.add_argument("--create", action="store_true", help=argparse.SUPPRESS)
     box_parser.add_argument("--queue-dir", help=argparse.SUPPRESS)
     sync_parser = sub.add_parser("_link-sync", help=argparse.SUPPRESS)
     sync_parser.add_argument("--peer", required=True, help=argparse.SUPPRESS)

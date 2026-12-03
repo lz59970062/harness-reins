@@ -136,6 +136,15 @@ reins link connect --dir /mnt/shared/reins-link --code <配对码>  # 第二台�
 
 配对码里有这对机器的密钥，只能用一次，请自己转给对方。之后目录里的每个文件都带这个密钥的签名，没有密钥的人放进来的文件不会被读取。目录里的消息正文是明文，所以只用在所有能读这个目录的账号都是你自己的时候。两边要用同一个系统账号（同一个 uid）访问它。
 
+**共享目录只在中间那台机器上**：比如本机能 SSH 到 hub，hub 和 gpu2 共享 `/workspace`，本机和 gpu2 之间不通。不用让 hub 转发，本机通过 SSH 读写 hub 上的共享目录，直接和 gpu2 配对：
+
+```bash
+reins link connect --dir /workspace/.reins_link --via hub          # 本机：路径写 hub 上看到的绝对路径
+reins link connect --dir /workspace/.reins_link --code <配对码>     # gpu2：和普通共享目录一样
+```
+
+之后 `reins send reviewer@gpu2` 直接送达，回复也直接回来。hub 只存文件，不保存这对机器的配对和密钥，也就伪造不了消息；但 hub 上能读这个目录的账号能看到正文，和普通共享目录一样。hub 上的 Reins 要支持 `--via`（`_link-box --dir`）；版本太旧时，`reins link list` 会提示去 hub 上升级。本机发出的 SSH 命令和 `reins link connect HOST` 一样，可以用 `REINS_SSH` 换成多跳的包装脚本。
+
 **从镜像自动入网**：一个镜像在多台机器上启动，每个容器自己入网、自己起名，不用逐台配对。在一台长期运行、能看到共享目录的机器上开一个入网码：
 
 ```bash

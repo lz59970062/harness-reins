@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Pair through a shared directory that only a machine in between sees: `reins link connect --dir PATH --via HOST`
+  reads and writes the pair's mailbox in PATH on SSH host HOST, and the other machine joins with the plain
+  `--dir PATH --code CODE`. Messages then go straight to `name@machine` with no relaying session on HOST, which
+  only stores the files and keeps no key. HOST needs a Reins with this change (`_link-box --dir`).
+
 ## 0.15.2 — 2026-11-30
 
 - Telegram bridges carry photos and files both ways. What you send the bot (up to 20 MB) is saved on this machine

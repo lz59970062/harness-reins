@@ -592,6 +592,110 @@ class SshTests(TwoMachines):
         self.assertEqual(link.peers(self.queue), [])
 
 
+class ViaTests(TwoMachines):
+    """A shared directory only a third machine (the hub) sees: A reaches it over SSH (--via), B uses it directly."""
+
+    def setUp(self):
+        super().setUp()
+        if os.name == "nt":
+            raise unittest.SkipTest("the stand-in ssh is a shell script")
+        self.hub_home = self.root / "hub"
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        shim = bin_dir / "reins"
+        shim.write_text(f"#!/bin/sh\nPYTHONPATH={SRC} exec {sys.executable} -m harness_reins \"$@\"\n", encoding="utf-8")
+        shim.chmod(0o755)
+        fake = bin_dir / "fake-ssh"
+        fake.write_text("#!/bin/sh\nfor last; do :; done\n"
+                        f"HOME={self.root / 'hub-user'} REINS_HOME={self.hub_home} PATH={bin_dir}:$PATH "
+                        "exec sh -c \"$last\"\n", encoding="utf-8")
+        fake.chmod(0o755)
+        os.environ[mailbox.SSH_ENV] = str(fake)
+        self.base[mailbox.SSH_ENV] = str(fake)
+
+    def code_from(self, out):
+        return next(line for line in out.splitlines() if "--code" in line).split("--code ")[1].strip()
+
+    def test_offered_over_ssh_joined_directly_and_messages_flow_both_ways(self):
+        code, out, err = self.reins({}, "link", "connect", "--dir", str(self.shared), "--via", "hub", "--name", "b")
+        self.assertEqual(code, 0, err)
+        self.assertIn("on hub", out)
+        pending = link.load_peer(self.queue, "b")
+        self.assertEqual((pending["state"], pending["via"]), ("pending", "hub"))
+        self.assertTrue((self.shared / pending["pair"] / "hello" / "offer.json").is_file())
+        code, _, err = self.reins(self.shell_b, "link", "connect", "--dir", str(self.shared),
+                                  "--code", self.code_from(out), "--name", "a")
+        self.assertEqual(code, 0, err)
+        link_sync.step(self.queue, "b")  # A sees the acceptance over SSH
+        a, b = link.load_peer(self.queue, "b"), link.load_peer(self.b_queue, "a")
+        self.assertEqual((a["state"], b["state"]), ("active", "active"))
+        self.assertEqual(a["key"], b["key"])
+        self.assertNotIn("via", b)  # for B it is an ordinary shared directory
+        self.assertEqual(list((self.shared / a["pair"] / "hello").iterdir()), [])
+        self.assertEqual(link.peers(self.hub_home / "queue"), [])  # the hub stores files and keeps no pairing
+        item = self.send(self.on_a, "reviewer@b", "-m", "through the hub")
+        self.carry()
+        message = link.all_messages(self.b_queue)[0]
+        self.assertEqual(message["body"], "through the hub")
+        self.assertEqual(self.sent_state(item)["state"], "forwarded")
+        code, _, err = self.reins(self.on_b, "reply", message["id"], "-m", "back through the hub")
+        self.assertEqual(code, 0, err)
+        self.carry()
+        replies = [m for m in link.all_messages(self.queue) if m["local"].get("peer") == "b"]
+        self.assertEqual([m["body"] for m in replies], ["back through the hub"])
+        listed = self.reins({}, "link", "list")[1]
+        self.assertIn("(on hub, over SSH)", listed)
+        code, out, err = self.reins({}, "link", "remove", "b")
+        self.assertEqual(code, 0, err)
+        self.assertIn("it was told", out)  # the bye went into the mailbox over SSH
+        link_sync.step(self.b_queue, "a")
+        messages.import_inbound(self.b_queue)
+        self.assertIsNone(link.load_peer(self.b_queue, "a"))
+
+    def test_offered_directly_joined_over_ssh(self):
+        code, out, err = self.reins(self.shell_b, "link", "connect", "--dir", str(self.shared), "--name", "a")
+        self.assertEqual(code, 0, err)
+        code, _, err = self.reins({}, "link", "connect", "--dir", str(self.shared), "--via", "hub",
+                                  "--code", self.code_from(out), "--name", "b")
+        self.assertEqual(code, 0, err)
+        link_sync.step(self.b_queue, "a")
+        self.assertEqual(link.load_peer(self.b_queue, "a")["state"], "active")
+        self.assertEqual(link.load_peer(self.queue, "b")["via"], "hub")
+        self.send(self.on_a, "reviewer@b", "-m", "joined over ssh")
+        self.carry()
+        self.assertEqual([m["body"] for m in link.all_messages(self.b_queue)], ["joined over ssh"])
+
+    def test_the_hub_serves_only_pair_directories_that_are_there(self):
+        pair = linkwire.new_pair_id()
+        answer = mailbox.ssh_call("hub", ["--dir", str(self.shared / "elsewhere")], {"pair": pair, "ops": []}, 30)
+        self.assertEqual(answer["code"], "invalid_record")
+        answer = mailbox.ssh_call("hub", ["--dir", str(self.shared / pair)], {"pair": linkwire.new_pair_id(),
+                                                                               "ops": []}, 30)
+        self.assertEqual(answer["code"], "invalid_record")  # the request must name the same pair
+        missing = self.root / "not-mounted" / pair
+        with self.assertRaises(rules.Refused):
+            mailbox.SshMailbox("hub", pair, path=str(missing)).create()
+        self.assertFalse(missing.parent.exists())  # never made under an unmounted shared directory
+        with self.assertRaises(mailbox.MailboxError):
+            mailbox.SshMailbox("hub", pair, path=str(self.shared / pair)).list("hello")
+        answer = mailbox.ssh_call("hub", ["--dir", str(self.shared / pair), "--pair", pair], {"pair": pair, "ops": []},
+                                  30)
+        self.assertEqual(answer["code"], "permission_denied")  # a key restricted to one SSH mailbox stays so
+
+    def test_via_needs_an_absolute_shared_directory(self):
+        code, _, err = self.reins({}, "link", "connect", "--via", "hub", "gpu")
+        self.assertEqual(code, 2)
+        self.assertIn("--via HOST goes with --dir", err)
+        code, _, err = self.reins({}, "link", "connect", "--dir", "relative/dir", "--via", "hub")
+        self.assertEqual(code, 2)
+        self.assertIn("absolute path on hub", err)
+        self.assertEqual(link.peers(self.queue), [])
+
+    def test_an_old_reins_on_the_hub_reads_as_its_cause(self):
+        text = "ssh hub exited 2: reins: error: unrecognized arguments: --dir /x/p-1"
+        self.assertIn("too old", link_sync.diagnose(text, "hub"))
+
+
 class RealDaemonTests(TwoMachines):
     """Two real daemons: each starts its own _link-sync, which carries without any help from the test."""
 

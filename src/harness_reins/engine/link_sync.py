@@ -40,6 +40,7 @@ BACKOFF_LIMIT = 300.0
 RESTART_GAP = 5.0       # seconds between two starts of the same peer's process
 STATUS_EVERY = 30.0     # seconds between two "still fine" writes of the status file
 STOP_GRACE = 2.0        # seconds to let the threads finish what they are doing when the carrier stops
+PENDING_VIA_EVERY = 10.0  # seconds between looks for the acceptance of a pairing offered over SSH (--via)
 
 
 def lock_id(alias: str) -> str:
@@ -62,6 +63,8 @@ _CAUSES = (
     (r"Permission denied", "SSH refused the login; `ssh {where} true` must work with a key and no password prompt"),
     (r"reins: not found|command not found|exited 127",
      "Reins is not installed there; run `reins setup` on it (it puts Reins at ~/.reins/bin/reins)"),
+    (r"unrecognized arguments: --dir", "Reins on {where} is too old to keep a shared-directory mailbox for "
+                                       "this machine (--via); upgrade it there"),
     (r"unsupported_version", "the two machines speak different protocol versions; upgrade Reins on both"),
     (r"shared directory", "the shared directory is not there; is it mounted on this machine?"),
     (r"No space left|Disk quota", "a disk is full"),
@@ -306,14 +309,14 @@ def run(queue: Path, alias: str) -> int:
         peer = link.load_peer(queue, alias)
         if peer is None:
             return 0
-        status = _Status(queue, alias, str(peer.get("host") or peer.get("path") or alias))
+        status = _Status(queue, alias, str(peer.get("host") or peer.get("via") or peer.get("path") or alias))
         while peer.get("state") == "pending":
             try:
                 if peering.finish_dir(queue, alias) is not None:
                     return 0  # the tower starts the paired one, under its final alias
             except Refused as exc:
                 status.error("pairing", str(exc))
-            time.sleep(2.0)
+            time.sleep(PENDING_VIA_EVERY if peer.get("via") else 2.0)  # over SSH, one call a look
             peer = _same_pair(queue, alias, peer["pair"])
             if peer is None or os.getppid() != parent:
                 return 0

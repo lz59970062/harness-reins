@@ -3,7 +3,9 @@
 ``DirMailbox`` is a directory: on a shared disk both machines use it directly, and
 the machine an SSH pair connects to keeps one in ``~/.reins/link/mailboxes``.
 ``SshMailbox`` reaches that directory through ``ssh HOST reins _link-box``, running
-a whole batch of operations in one round trip. Everything above this module
+a whole batch of operations in one round trip. It also reaches a pair directory
+inside a shared directory that only HOST sees (``reins link connect --dir PATH
+--via HOST``): HOST then stores files and knows no key. Everything above this module
 (handshake, signatures, dedup, receipts) is written once against ``Mailbox``.
 
 Rules for a directory another machine also writes: a file has one writer, a
@@ -203,21 +205,37 @@ def ssh_call(host: str, arguments: Sequence[str], request: Mapping[str, object],
 
 
 class SshMailbox(Mailbox):
-    def __init__(self, host: str, pair: str) -> None:
+    """A mailbox on ``host``: the one it keeps for an SSH pairing ``pair``, or with ``path`` the pair directory
+    ``path`` (named ``pair``) inside a shared directory that host sees."""
+
+    def __init__(self, host: str, pair: str, path: Optional[str] = None) -> None:
         self.host = host
         self.pair = pair
+        self.path = path
+
+    def _arguments(self) -> list[str]:
+        return ["--dir", self.path] if self.path else []
+
+    def create(self) -> None:
+        """With ``path``: make the pair directory on ``host``, inside a shared directory that must be there."""
+        self._check(ssh_call(self.host, [*self._arguments(), "--create"], {"pair": self.pair, "ops": []}, SSH_SLACK))
 
     def batch(self, ops: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
         waits = sum(min(float(op.get("timeout") or 0), WAIT_LIMIT) for op in ops if op.get("op") == "wait")
-        answer = ssh_call(self.host, [], {"pair": self.pair, "ops": list(ops)}, waits + SSH_SLACK)
+        answer = ssh_call(self.host, self._arguments(), {"pair": self.pair, "ops": list(ops)}, waits + SSH_SLACK)
+        results = self._check(answer)["results"]
+        if len(results) != len(ops):
+            raise MailboxError(f"ssh {self.host}: the answer does not match the request")
+        return [result if isinstance(result, dict) else {"ok": False, "error": "bad result"} for result in results]
+
+    def _check(self, answer: object) -> dict:
+        """The answer if it is one; else what the other side said went wrong, as Refused or MailboxError."""
         if isinstance(answer, dict) and answer.get("code") and not isinstance(answer.get("results"), list):
             raise Refused(str(answer["code"]), f"{self.host}: {answer.get('error')}")
-        if not isinstance(answer, dict) or not isinstance(answer.get("results"), list) \
-                or len(answer["results"]) != len(ops):
+        if not isinstance(answer, dict) or not isinstance(answer.get("results"), list):
             error = answer.get("error") if isinstance(answer, dict) else None
             raise MailboxError(f"ssh {self.host}: {error or 'the answer does not match the request'}")
-        return [result if isinstance(result, dict) else {"ok": False, "error": "bad result"}
-                for result in answer["results"]]
+        return answer
 
 
 def serve(root: Path, request: object) -> dict[str, object]:
@@ -227,3 +245,25 @@ def serve(root: Path, request: object) -> dict[str, object]:
     if len(request["ops"]) > 1000:
         return {"error": "too many operations in one batch"}
     return {"results": DirMailbox(root).batch(request["ops"])}
+
+
+def serve_dir(path: str, request: object, *, create: bool = False) -> dict[str, object]:
+    """``_link-box --dir PATH``: this machine only stores the files of a shared-directory pairing for a carrier
+    that cannot see the directory itself (``reins link connect --dir PATH --via HOST``).
+
+    PATH must be a pair directory (``<shared directory>/p-…``) and the request must name that pair. Nothing else is
+    touched. ``create`` makes only the pair directory, and only inside a shared directory that is already there:
+    on an unmounted one that would write to the disk underneath. This side keeps no pairing record and no key.
+    """
+    root = Path(path)
+    if not root.is_absolute() or ".." in root.parts or not linkwire.is_pair_id(root.name) \
+            or not isinstance(request, dict) or request.get("pair") != root.name:
+        return {"error": f"{path} is not the directory of that pairing", "code": "invalid_record"}
+    if create:
+        if not root.parent.is_dir():
+            return {"error": f"the shared directory {root.parent} is not there", "code": "invalid_record"}
+        try:
+            root.mkdir(exist_ok=True)  # a retry after a lost answer finds it made
+        except OSError as exc:
+            return {"error": f"could not make {root}: {exc}", "code": "invalid_record"}
+    return serve(root, request)

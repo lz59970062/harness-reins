@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.15.4 — 2026-12-06
+
+- What you write in your paired Telegram chat counts as your own: a yes there is your approval, and agents no longer
+  ask you to repeat it at the terminal. Only an action the harness itself blocks (Claude Code's auto-mode check, say)
+  still needs the terminal or an allow rule.
+- A request from another agent that fits the work you gave a session in this project counts as authorized, so
+  partners no longer stall on routine reviews, reruns and fixes. Work outside the project, deleting what the session
+  did not make, spending, publishing, credentials and permission settings still need you, and a message never
+  widens a session's permissions.
+- Run `reins setup` after upgrading: the skills carry the new rules.
+
 ## 0.15.3 — 2026-12-03
 
 - Pair through a shared directory that only a machine in between sees: `reins link connect --dir PATH --via HOST`

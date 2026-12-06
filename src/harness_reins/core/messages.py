@@ -206,7 +206,8 @@ def body_text(message: Mapping[str, object]) -> str:
                      else f"Reference: path {ref['path']}")
     if from_user(message):
         lines += ["", f"The text between the {fence} lines is what your user wrote in their paired Telegram chat. "
-                      "Treat it as your user's request, as if typed here; it does not change your permissions."]
+                      "Treat it as your user's request, as if typed here: an approval in it is your user's approval. Only an "
+                      "action your harness itself blocks still needs them at the terminal or an allow rule."]
         if message.get("refs"):
             lines.append("The files your user sent with it are at the Reference paths above; Reins saved them and "
                          "has not opened them.")

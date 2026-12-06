@@ -140,11 +140,23 @@ def send(args: argparse.Namespace) -> int:
     if args.json and len(sent) > 1:
         print(json.dumps([messages.summary(queue, message) for message in sent], ensure_ascii=False, indent=2))
         _warn_unreachable(queue, sent)
+        _warn_asking(queue, sent)
         return 0
     for message in sent:
         _report(queue, message, args.json)
     _warn_unreachable(queue, sent)
+    _warn_asking(queue, sent)
     return 0
+
+
+def _warn_asking(queue: Path, sent: Iterable[Mapping[str, object]]) -> None:
+    """Say when a session here cannot take the message yet because a choice dialog holds its window."""
+    from ..engine import asking
+    for name in dict.fromkeys(str(item["to"]["name"]) for item in sent
+                              if not isinstance(item.get("sent"), dict) and isinstance(item.get("to"), dict)):
+        text = asking.note(queue, name)
+        if text:
+            print(f"Note: {text}.", file=sys.stderr)
 
 
 def _warn_unreachable(queue: Path, sent: Iterable[Mapping[str, object]]) -> None:

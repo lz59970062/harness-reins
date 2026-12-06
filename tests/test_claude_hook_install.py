@@ -35,7 +35,10 @@ class ClaudeHookInstallTests(unittest.TestCase):
         skill_install.configure_claude_hook("/moved/reins _claude-hook")
         settings = self.read()
         self.assertEqual(settings["model"], "x")
-        self.assertEqual(settings["hooks"]["PreToolUse"], [theirs])
+        self.assertEqual(settings["hooks"]["PreToolUse"][0], theirs)
+        asking = settings["hooks"]["PreToolUse"][1:]  # the choice-dialog note, once, synchronous, AskUserQuestion only
+        self.assertEqual(asking, [{"matcher": "AskUserQuestion", "hooks": [
+            {"type": "command", "command": "/moved/reins _claude-hook --asking", "timeout": 10}]}])
         self.assertEqual(settings["hooks"]["Stop"][0], theirs)
         for event in skill_install.CLAUDE_HOOK_EVENTS:
             entry = settings["hooks"][event][-1]["hooks"][0]

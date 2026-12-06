@@ -26,6 +26,8 @@ SKILL_TARGETS = ("codex", "claude", "pi", "dsh", "agy", "both", "all")
 CLAUDE_HOOK_COMMAND = claude_session.HOOK_COMMAND
 CLAUDE_HOOK_EVENTS = ("SessionStart", "Stop")
 CLAUDE_HOOK_TIMEOUT_SECONDS = claude_session.HOOK_TIMEOUT_SECONDS
+# A choice dialog holds the turn open, so nothing the hook above delivers gets in: note the question (engine/asking.py).
+CLAUDE_ASKING_EVENT, CLAUDE_ASKING_MATCHER, CLAUDE_ASKING_FLAG = "PreToolUse", "AskUserQuestion", "--asking"
 
 
 def install_skill_tree(target: Path, *, include_codex_plugin: bool, force: bool, keep_existing: bool = False,
@@ -219,6 +221,14 @@ def configure_claude_hook(command: str | None, settings_path: Path | None = None
             hooks[event] = groups
         else:
             hooks.pop(event, None)
+    groups = _without_reins_hook(hooks.get(CLAUDE_ASKING_EVENT, []))
+    if command is not None:
+        groups.append({"matcher": CLAUDE_ASKING_MATCHER,
+                       "hooks": [{"type": "command", "command": f"{command} {CLAUDE_ASKING_FLAG}", "timeout": 10}]})
+    if groups:
+        hooks[CLAUDE_ASKING_EVENT] = groups
+    else:
+        hooks.pop(CLAUDE_ASKING_EVENT, None)
     if hooks:
         settings["hooks"] = hooks
     else:

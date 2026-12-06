@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- A choice dialog no longer leaves you guessing why nothing arrives. While a Claude Code session waits on one
+  (AskUserQuestion), its turn does not end and nothing Reins delivers gets in; Reins now notes the question, tells
+  whoever sends that session a message, and after a minute forwards the question to the Telegram bridge bound to it.
+  The Claude skill also asks sessions to put such questions in plain text at the end of a reply instead. Run
+  `reins setup` to install the small hook this needs.
+
 ## 0.15.4 — 2026-12-06
 
 - What you write in your paired Telegram chat counts as your own: a yes there is your approval, and agents no longer

@@ -23,6 +23,7 @@ from ..engine import goals
 from ..engine import messages
 from ..engine import link_sync
 from ..engine import bridge_sync
+from ..engine import asking
 from ..engine import joining
 from ..engine import recovery
 from ..engine import tasks as managed_tasks
@@ -153,6 +154,7 @@ def daemon(args: argparse.Namespace) -> int:
             recovery.recover_active(root)
             messages.maintain(root)
             joining.step(root)  # before the carriers start: a new pairing gets one this round
+            asking.step(root)
             messages.import_inbound(root)
             messages.import_bridges(root)
             messages.report(root)

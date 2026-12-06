@@ -145,6 +145,10 @@ reins run --goal-id <goal-id> --cwd "$PWD" --task "step 1" -- ...
 - **Heredoc scripts work**: input piped into `reins run` (`-- python3 - <<'EOF'`) becomes the task's
   stdin. Without piped input the task's stdin is empty.
 - **Session binding is automatic** from `CLAUDE_CODE_SESSION_ID`. Never invent a session id. `reins wait` refuses to run without a session.
+- **Ask your user in plain text, not in a choice dialog** (AskUserQuestion). A dialog holds the turn open,
+  and nothing Reins delivers gets in until someone answers it at the terminal: no job result, no message,
+  not even your user's own Telegram message. Put the question and its options at the end of your reply
+  (or `reins send me@BRIDGE` when your user talks to you from Telegram) and end the turn.
 - **One wait, one wake-up.** A wait exits after printing what it found; start a new one for the next
   task. Every unacknowledged callback of this session keeps coming back until you ACK it.
 - **If the session closes**, nothing is lost: once the window is gone, the Reins daemon falls back to a

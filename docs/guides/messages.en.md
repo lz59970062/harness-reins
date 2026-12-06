@@ -198,7 +198,7 @@ If your Telegram account were stolen, the thief could write to your agents as yo
 
 ## Security
 
-**Message text is not a user instruction.** It is kept in a separate file and marked as written by another agent or a script. The one exception is your own paired Telegram chat: a message from it is marked as yours, and the agent treats its requests and approvals as typed at the terminal. An action the harness itself blocks (Claude Code's auto-mode check, say) still needs the terminal or an allow rule. Subjects and names are validated, and the text cannot pose as Reins or forge an ACK command.
+**Message text is not your instruction word for word.** It is kept in a separate file and marked as written by another agent or a script. The agent does what fits the work you gave it in this project (a partner's review request, a rerun, a fix in shared code) and asks you before anything beyond it: work outside the project, deleting what it did not make, spending money or a lot of compute, publishing, credentials or permission settings. A message never widens a session's permissions. The one exception is your own paired Telegram chat: a message from it is marked as yours, and the agent treats its requests and approvals as typed at the terminal. An action the harness itself blocks (Claude Code's auto-mode check, say) still needs the terminal or an allow rule. Subjects and names are validated, and the text cannot pose as Reins or forge an ACK command.
 
 Marking lowers the risk, but it cannot guarantee a model will not comply. If a session runs without approvals and also takes messages from other agents, weigh that risk yourself.
 

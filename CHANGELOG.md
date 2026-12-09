@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.5 — 2026-12-09
 
 - A session waiting on a dialog no longer leaves you guessing why nothing arrives. While a Claude Code session waits
   on a permission prompt, a question or any other dialog, its turn does not end and nothing Reins delivers gets in;

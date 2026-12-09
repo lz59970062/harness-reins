@@ -337,8 +337,9 @@ class SharedDirectoryTests(TwoMachines):
                    for name in ("one", "two", "three")]
         self.carry()
         states = [link.load_sent(self.queue, m["id"])["sent"] for m in crafted]
-        self.assertEqual([state["state"] for state in states], ["forwarded", "forwarded", "rejected"])
-        self.assertEqual(states[2]["code"], "limit_exceeded")
+        # Made in the same millisecond, the three may be taken in any order; whichever comes third is refused.
+        self.assertEqual(sorted(state["state"] for state in states), ["forwarded", "forwarded", "rejected"])
+        self.assertEqual([state["code"] for state in states if state["state"] == "rejected"], ["limit_exceeded"])
 
     def test_a_file_too_large_or_too_deep_does_not_block_the_rest(self):
         b_peer = link.load_peer(self.b_queue, "a")

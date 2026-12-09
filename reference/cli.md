@@ -69,6 +69,10 @@ reins agent --help
 | `reins session register <名字>` | 给当前会话起名 |
 | `reins install-claude-hook [--remove]` | 添加或移除 Claude Code 钩子，消息和任务结果直接进开着的窗口 |
 | `reins session list` | 查看有哪些会话，以及消息现在怎么到达 |
+| `reins session start <名字> --agent <claude\|codex\|pi\|agy> [--task <任务>] [--with <协调者>]` | 拉起一个有名字的会话；从有名字的会话里运行时，它的协调者就是发起的会话；从普通终端运行时单独为你干活，除非 `--with` 指定了协调者（在会话里 `--with` 只能是发起者自己）；TUI 里按这个地址列出；Claude Code 在后台启动，其他三种在 Reins 界面的窗格里，需要 `reins tui` 开着 |
+| `reins team assign <名字>[@机器] --to <协调者>[@机器]` | 把 `协调者` 设为 `名字` 的协调者：它发来的消息会标明来自协调者，代表你。配对机器上的会话在那台机器上修改，须在一分钟内确认。在 agent 会话里运行会被拒绝；双方都会收到通知 |
+| `reins team release <名字>[@机器]` | 让 `名字` 退出团队，重新直接为你工作 |
+| `reins team show` | 本机谁由谁协调 |
 | `reins session unregister <名字>` | 删除名字 |
 | `reins send <名字> --subject <主题> -m <正文>` | 发消息，开始新对话 |
 | `reins reply <消息ID> -m <正文>` | 回复，同时确认收到 |
@@ -76,7 +80,7 @@ reins agent --help
 | `reins message show <消息ID>` | 读一条消息和它的状态 |
 | `reins message alerts` | 查看被限额拦下的对话；`--clear` 清除 |
 
-没有监听的 Claude Code 会话和已关闭的 `reins pi` 会话默认会被无头恢复；Codex 默认进自己的队列，要恢复得加 `--wake resume`。`--wake never` 不启动任何进程。详见[会话之间发消息](../guides/messages.md)。
+没有监听的 Claude Code 会话和已关闭的 `reins pi` 会话默认会被无头恢复；Codex 默认进自己的队列，要恢复得加 `--wake resume`。`--wake never` 不启动任何进程。`--expect-reply 2h`（`send` 和 `reply` 都可用）在到时仍没收到回复时提醒发件会话一次，本机和跨机都适用。详见[会话之间发消息](../guides/messages.md)。
 
 ## 预览版命令
 

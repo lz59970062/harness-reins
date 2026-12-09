@@ -1597,6 +1597,10 @@ the same.</p>
 <td>Copy, add or change its address in the Reins address book (below)</td>
 </tr>
 <tr>
+<td>Assign to a coordinator... / Release from @lead</td>
+<td>Put it in a team under another session, or take it out (<code>reins team</code>, see the messages guide)</td>
+</tr>
+<tr>
 <td>Copy Claude session id / Codex thread id / Pi session file</td>
 <td>Copy the id the harness itself takes: <code>claude --resume</code>, <code>codex resume</code>, <code>pi --session</code></td>
 </tr>
@@ -1613,8 +1617,9 @@ the same.</p>
 <p><strong>Start a collaborator...</strong> asks three things: the harness (skipped when only one is installed), the directory
 (the session's own, so Enter is enough) and a first task (optional). Reins does the rest in one go: a session without
 a Reins address gets one (the original from its title, the new one <code>&lt;address&gt;-&lt;harness&gt;</code>, with <code>-2</code> added when the
-name is taken), the new session starts knowing its partner and how to reach it with <code>reins send</code>, the original gets a
-message with the new address and task, and the new session's pane opens beside the others. The message never wakes a
+name is taken), the new session starts with the original as its coordinator and knows how to reach it with
+<code>reins send</code>, the original gets a message with the new address and task, and the new session's pane opens beside
+the others. The message never wakes a
 closed session; it reads it when it next opens. A new Codex session is named once Codex lists its thread, which Reins
 waits up to 30 seconds for. A DeepSeek Harness session can be the original (it reads the message while its <code>reins wait</code> runs) but cannot be
 started as a collaborator.</p>
@@ -1706,6 +1711,9 @@ the terminal. Clicking a pane and scrolling with the wheel work too.</p>
 </tbody>
 </table>
 <p><code>Ctrl+Q</code> in the panel also leaves: choose to leave for now (as <code>Alt+d</code>) or end the whole screen (as <code>Alt+q</code>).</p>
+<p>A Claude Code session that waits on a permission prompt, a question or another dialog keeps waiting after its pane
+closes, and until someone answers, its messages and callbacks queue up behind it. The panel marks such a session
+<strong>needs you</strong>: open it, answer, and what queued arrives.</p>
 <p><strong>On a Mac, Alt is the Option key</strong>, but terminals do not send it as Alt until you say so, and until then no <code>Alt</code>
 key works:</p>
 <ul>

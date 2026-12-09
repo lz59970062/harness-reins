@@ -725,11 +725,35 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#团队你来指派reins-来记录" class="md-nav__link">
+    <span class="md-ellipsis">
+      团队：你来指派，Reins 来记录
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#查看消息和状态" class="md-nav__link">
     <span class="md-ellipsis">
       查看消息和状态
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="查看消息和状态">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#等对方回复" class="md-nav__link">
+    <span class="md-ellipsis">
+      等对方回复
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1339,11 +1363,35 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#团队你来指派reins-来记录" class="md-nav__link">
+    <span class="md-ellipsis">
+      团队：你来指派，Reins 来记录
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#查看消息和状态" class="md-nav__link">
     <span class="md-ellipsis">
       查看消息和状态
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="查看消息和状态">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#等对方回复" class="md-nav__link">
+    <span class="md-ellipsis">
+      等对方回复
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1479,12 +1527,33 @@
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>reins<span class="w"> </span>send<span class="w"> </span>planner<span class="w"> </span>--wake<span class="w"> </span>resume<span class="w"> </span>-m<span class="w"> </span><span class="s2">"CI 挂了，需要现在处理。"</span>
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>reins<span class="w"> </span>send<span class="w"> </span>reviewer<span class="w"> </span>--wake<span class="w"> </span>never<span class="w"> </span>-m<span class="w"> </span><span class="s2">"有空再看。"</span>
 </code></pre></div>
+<h2 id="团队你来指派reins-来记录">团队：你来指派，Reins 来记录<a class="headerlink" href="#团队你来指派reins-来记录" title="Permanent link">&para;</a></h2>
+<p>单独干活的会话直接为你工作。想让一个会话带领其他会话时，把它指派为它们的协调者。之后它发出的消息到达时会标明“来自你的协调者 @lead”，也只有这些消息代表你：协作者照办，向协调者汇报而不是越级找你，有问题问协调者而不是弹对话框。协调者自己也可以有协调者，所以团队可以分多级。</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>reins<span class="w"> </span>team<span class="w"> </span>assign<span class="w"> </span>helper<span class="w"> </span>--to<span class="w"> </span>lead<span class="w">        </span><span class="c1"># lead 协调 helper</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>reins<span class="w"> </span>team<span class="w"> </span>assign<span class="w"> </span>helper@gpu1<span class="w"> </span>--to<span class="w"> </span>lead<span class="w">   </span><span class="c1"># helper 在已配对的机器 gpu1 上</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>reins<span class="w"> </span>team<span class="w"> </span>release<span class="w"> </span>helper<span class="w">                 </span><span class="c1"># helper 重新直接为你工作</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>reins<span class="w"> </span>team<span class="w"> </span>show<span class="w">                           </span><span class="c1"># 本机谁由谁协调</span>
+</code></pre></div>
+<p>在 Reins 界面里，会话的菜单也能做同样的事（Assign to a coordinator...、Release from @lead）；在已配对的 Telegram 聊天里发 <code>/assign helper lead</code>、<code>/release helper</code>、<code>/team</code> 也行。这几条命令由桥自己执行并在聊天里回复结果，不会转给任何会话。</p>
+<p>一个会话拉起的新会话，自动成为它的协作者：</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>reins<span class="w"> </span>session<span class="w"> </span>start<span class="w"> </span>helper<span class="w"> </span>--agent<span class="w"> </span>claude<span class="w"> </span>--task<span class="w"> </span><span class="s2">"对照论文检查 figs/ 里的图"</span>
+</code></pre></div>
+<p>在有名字的会话里运行，会拉起 <code>helper</code> 去做这件事，协调者就是发起的会话。从普通终端运行，<code>helper</code> 单独为你干活，除非用 <code>--with 名字</code> 指定协调者。Claude Code 在后台启动；Codex、Pi 和 Antigravity 跑在 Reins 界面的窗格里，所以需要 <code>reins tui</code> 开着。不给 <code>--task</code> 时它等着被派活。</p>
+<p>这套机制怎么运作：</p>
+<ul>
+<li><strong>只存一处。</strong> 协调者记在协作者的名字记录里：<code>lead</code>，或者配对机器上的 <code>lead@gpu1</code>。这条记录只存在协作者所在的机器上。指派另一台机器上的会话时，改动在那台机器上进行：请求通过配对通道送过去，必须在一分钟内确认，否则命令报错，什么都不变。</li>
+<li><strong>投递时核对。</strong> 消息到达时，Reins 在收件的机器上按那台机器的记录判断，是协调者发的就加上标明。只认直接协调者，不认协调者的协调者。其他消息照旧算作另一个 agent 的话。</li>
+<li><strong>保持一致。</strong> 两个会话都必须存在，会话不能协调自己，本机能查到的环会被拒绝。一个协调者在本机还有下级时，不能改名或注销，要先解除或改派。跨机器形成的环查不出来，各台机器上的 <code>reins team show</code> 能看到，用 <code>release</code> 解开。</li>
+<li><strong>改动可见。</strong> 每次改动都会给相关会话发一条消息说明改了什么，这些消息本身就是记录。解除与某台机器的配对时，那台机器上的协调者在本机的身份也随之失效，协作者会收到通知。</li>
+<li><strong>没人能回答的地方不弹对话框。</strong> 有协调者的会话从不弹对话框（带选项的提问、等你批准的计划），你通过 Telegram 对话的会话也不弹。Claude Code 里 Reins 会直接拒绝提问对话框和计划模式；Codex、Pi 和 Antigravity 则按技能和收到的通知来。没有协调者的会话（团队最上层，或单独干活）在终端里可以弹。</li>
+</ul>
+<p>团队只能由你设置：<code>reins team assign</code> 和 <code>release</code> 在 agent 会话里运行时会拒绝，agent 拉起会话时也只能把自己设为协调者。这只防误用，防不住存心绕过的 agent：agent 和你是同一个系统用户，可以绕开命令行。已配对的机器也按同样的方式信任：它发来的团队请求视为它那边用户的操作。另一台机器上的协调者按它在那台机器上的名字识别，如果那个名字以后给了别的会话，请先解除协作者。好在每次改动都会通知双方，不会悄无声息。</p>
 <h2 id="查看消息和状态">查看消息和状态<a class="headerlink" href="#查看消息和状态" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>reins<span class="w"> </span>session<span class="w"> </span>list<span class="w">        </span><span class="c1"># 有哪些会话，消息现在怎么到达</span>
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>reins<span class="w"> </span>inbox<span class="w">               </span><span class="c1"># 这个会话的未读消息</span>
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>reins<span class="w"> </span>inbox<span class="w"> </span>--sent<span class="w">        </span><span class="c1"># 自己发的消息和它们的状态</span>
-<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>reins<span class="w"> </span>inbox<span class="w"> </span>--thread<span class="w"> </span>&lt;ID&gt;<span class="w"> </span><span class="c1"># 整个对话</span>
-<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>reins<span class="w"> </span>message<span class="w"> </span>show<span class="w"> </span>&lt;ID&gt;<span class="w">   </span><span class="c1"># 读一条消息</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>reins<span class="w"> </span>session<span class="w"> </span>list<span class="w">        </span><span class="c1"># 有哪些会话，消息现在怎么到达</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>reins<span class="w"> </span>inbox<span class="w">               </span><span class="c1"># 这个会话的未读消息</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>reins<span class="w"> </span>inbox<span class="w"> </span>--sent<span class="w">        </span><span class="c1"># 自己发的消息和它们的状态</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>reins<span class="w"> </span>inbox<span class="w"> </span>--thread<span class="w"> </span>&lt;ID&gt;<span class="w"> </span><span class="c1"># 整个对话</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>reins<span class="w"> </span>message<span class="w"> </span>show<span class="w"> </span>&lt;ID&gt;<span class="w">   </span><span class="c1"># 读一条消息</span>
 </code></pre></div>
 <p>状态只说明已知的事实：</p>
 <table>
@@ -1525,6 +1594,11 @@
 </tr>
 </tbody>
 </table>
+<h3 id="等对方回复">等对方回复<a class="headerlink" href="#等对方回复" title="Permanent link">&para;</a></h3>
+<p>会话派出任务、需要等结果时，加上 <code>--expect-reply</code>：</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>reins<span class="w"> </span>send<span class="w"> </span>reviewer@gpu1<span class="w"> </span>--expect-reply<span class="w"> </span>2h<span class="w"> </span>-m<span class="w"> </span><span class="s2">"审一下 feature/queue，告诉我什么挡住了合并。"</span>
+</code></pre></div>
+<p>2 小时后还没收到回复，Reins 会给发件会话发一次提醒，写明那条消息现在的状态（<code>queued</code>、<code>published</code>、<code>acked</code> 等），由它决定再问一次、先做别的，还是告诉你。用 <code>reins reply</code> 回复，或者之后在同一个对话里发给发件人的任何消息，都算回复。本机、配对的另一台机器、Telegram 桥接都一样：等待只记在发件人这台机器上，对方看不到。时长从 1 分钟到 30 天（<code>30m</code>、<code>4h</code>、<code>2d</code>）；普通 shell 没有可提醒的会话，只有命名会话能用。Reins 只提醒一次，也不会去催收件人。</p>
 <h2 id="防止-agent-没完没了">防止 Agent 没完没了<a class="headerlink" href="#防止-agent-没完没了" title="Permanent link">&para;</a></h2>
 <p>两个 Agent 互相回复可能一直停不下来。Reins 替你设了上限：</p>
 <table>
@@ -1562,43 +1636,43 @@
 </tbody>
 </table>
 <p>达到上限后，命令拒绝发送并让 Agent 停下来告诉你。这个提醒只给人看，不会再发给任何 Agent，所以不会变成下一轮对话。在 <code>reins status</code> 或 <code>reins doctor</code> 里能看到，用这条命令查看和清除：</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>reins<span class="w"> </span>message<span class="w"> </span>alerts
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>reins<span class="w"> </span>message<span class="w"> </span>alerts<span class="w"> </span>--clear
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>reins<span class="w"> </span>message<span class="w"> </span>alerts
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>reins<span class="w"> </span>message<span class="w"> </span>alerts<span class="w"> </span>--clear
 </code></pre></div>
 <p>需要调整时写在 <code>~/.reins/link/config.yaml</code>：</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nt">limits</span><span class="p">:</span>
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w">  </span><span class="nt">hop</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">60</span>
-<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="w">  </span><span class="nt">pair_per_hour</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">240</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="nt">limits</span><span class="p">:</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">  </span><span class="nt">hop</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">60</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="w">  </span><span class="nt">pair_per_hour</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">240</span>
 </code></pre></div>
 <h2 id="跨机器">跨机器<a class="headerlink" href="#跨机器" title="Permanent link">&para;</a></h2>
 <p>两台机器配对一次，之后用 <code>名字@机器</code> 发消息，其余用法和本机完全一样：回复、收件箱、状态、限额都照常。</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>reins<span class="w"> </span>send<span class="w"> </span>reviewer@gpu1<span class="w"> </span>-m<span class="w"> </span><span class="s2">"分支 feature/queue 可以看了"</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>reins<span class="w"> </span>send<span class="w"> </span>reviewer@gpu1<span class="w"> </span>-m<span class="w"> </span><span class="s2">"分支 feature/queue 可以看了"</span>
 </code></pre></div>
 <p><strong>用 SSH 配对</strong>：能 SSH 到对方的那台机器上运行一次，不用在对方那边做任何事。</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>gpu1<span class="w">          </span><span class="c1"># gpu1 是 ~/.ssh/config 里的别名，或者 user@host</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>gpu1<span class="w">          </span><span class="c1"># gpu1 是 ~/.ssh/config 里的别名，或者 user@host</span>
 </code></pre></div>
 <p>只有一个方向能连也没关系，比如你的电脑能 SSH 进 AutoDL 容器，容器连不回来：两个方向的消息都由连接的那一方搬运，被连的一方不需要任何出站连接。对方要装好 Reins（<code>reins setup</code> 会放在 <code>~/.reins/bin/reins</code>），<code>ssh gpu1</code> 要能免密码登录。</p>
 <p><strong>用共享目录配对</strong>：两台机器能看到同一个目录时（NFS、JuiceFS、共享云盘），不需要网络连接。</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w">                 </span><span class="c1"># 第一台：打印一行配对码</span>
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--code<span class="w"> </span>&lt;配对码&gt;<span class="w">  </span><span class="c1"># 第二台：用它自己看到的路径</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w">                 </span><span class="c1"># 第一台：打印一行配对码</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--code<span class="w"> </span>&lt;配对码&gt;<span class="w">  </span><span class="c1"># 第二台：用它自己看到的路径</span>
 </code></pre></div>
 <p>配对码里有这对机器的密钥，只能用一次，请自己转给对方。之后目录里的每个文件都带这个密钥的签名，没有密钥的人放进来的文件不会被读取。目录里的消息正文是明文，所以只用在所有能读这个目录的账号都是你自己的时候。两边要用同一个系统账号（同一个 uid）访问它。</p>
 <p><strong>共享目录只在中间那台机器上</strong>：比如本机能 SSH 到 hub，hub 和 gpu2 共享 <code>/workspace</code>，本机和 gpu2 之间不通。不用让 hub 转发，本机通过 SSH 读写 hub 上的共享目录，直接和 gpu2 配对：</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/workspace/.reins_link<span class="w"> </span>--via<span class="w"> </span>hub<span class="w">          </span><span class="c1"># 本机：路径写 hub 上看到的绝对路径</span>
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/workspace/.reins_link<span class="w"> </span>--code<span class="w"> </span>&lt;配对码&gt;<span class="w">     </span><span class="c1"># gpu2：和普通共享目录一样</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/workspace/.reins_link<span class="w"> </span>--via<span class="w"> </span>hub<span class="w">          </span><span class="c1"># 本机：路径写 hub 上看到的绝对路径</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/workspace/.reins_link<span class="w"> </span>--code<span class="w"> </span>&lt;配对码&gt;<span class="w">     </span><span class="c1"># gpu2：和普通共享目录一样</span>
 </code></pre></div>
 <p>之后 <code>reins send reviewer@gpu2</code> 直接送达，回复也直接回来。hub 只存文件，不保存这对机器的配对和密钥，也就伪造不了消息；但 hub 上能读这个目录的账号能看到正文，和普通共享目录一样。本机登录 hub 用的账号要和 gpu2 上的账号是同一个 uid。hub 上的 Reins 要支持 <code>--via</code>（<code>_link-box --dir</code>）；版本太旧时，<code>reins link list</code> 会提示去 hub 上升级。本机发出的 SSH 命令和 <code>reins link connect HOST</code> 一样，可以用 <code>REINS_SSH</code> 换成多跳的包装脚本。</p>
 <p><strong>从镜像自动入网</strong>：一个镜像在多台机器上启动，每个容器自己入网、自己起名，不用逐台配对。在一台长期运行、能看到共享目录的机器上开一个入网码：</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--standing
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--standing
 </code></pre></div>
 <p>在做镜像的容器里运行一次，然后 commit：</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--code<span class="w"> </span>&lt;入网码&gt;<span class="w"> </span>--on-start<span class="w"> </span>--as<span class="w"> </span><span class="s1">'gpu-{n}'</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--code<span class="w"> </span>&lt;入网码&gt;<span class="w"> </span>--on-start<span class="w"> </span>--as<span class="w"> </span><span class="s1">'gpu-{n}'</span>
 </code></pre></div>
 <p>这个容器从此是模板，自己不入网。镜像每在一台机器上启动一次，就作为新机器入网，依次叫 <code>gpu-1</code>、<code>gpu-2</code>……重启、或 <code>~/.reins</code> 在持久卷上的重建，名字都不变。启动时可以用环境变量改：<code>REINS_NODE_NAME</code>（这一台的名字或规则，<code>{host}</code> 是主机名）、<code>REINS_LINK_CODE</code>（入网码，这样镜像里就不含它）、<code>REINS_LINK_DIR</code>（这台机器上共享目录的路径）。容器要以和主机相同的 uid 运行，daemon 要随容器启动（前台 <code>reins daemon</code>）。入网码就是凭证，镜像不要公开；再运行一次 <code>--standing</code> 换新码，<code>reins link remove --standing</code> 停用。入网的机器只和主机互发消息。</p>
 <p><strong>查看和解除：</strong></p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>reins<span class="w"> </span>link<span class="w"> </span>list<span class="w">            </span><span class="c1"># 配对的机器、对方的会话、最近一次连通和错误</span>
-<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>reins<span class="w"> </span>session<span class="w"> </span>list<span class="w">         </span><span class="c1"># 对方的会话也在里面，名字带 @机器</span>
-<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>reins<span class="w"> </span>link<span class="w"> </span>remove<span class="w"> </span>gpu1<span class="w">     </span><span class="c1"># 解除配对，对方也会收到通知</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>reins<span class="w"> </span>link<span class="w"> </span>list<span class="w">            </span><span class="c1"># 配对的机器、对方的会话、最近一次连通和错误</span>
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>reins<span class="w"> </span>session<span class="w"> </span>list<span class="w">         </span><span class="c1"># 对方的会话也在里面，名字带 @机器</span>
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>reins<span class="w"> </span>link<span class="w"> </span>remove<span class="w"> </span>gpu1<span class="w">     </span><span class="c1"># 解除配对，对方也会收到通知</span>
 </code></pre></div>
 <p><strong>几点不同：</strong></p>
 <ul>
@@ -1610,7 +1684,7 @@
 </ul>
 <h2 id="从-telegram">从 Telegram<a class="headerlink" href="#从-telegram" title="Permanent link">&para;</a></h2>
 <p>给一个会话接上一个 Telegram 机器人，你在手机上发给机器人的消息就会送到这个会话，会话关着就把它拉起来；会话也能把汇报直接发到你的 Telegram。Claude Code、Codex、Pi、Antigravity 都一样，不需要 Harness 自己的 channel 功能。</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>reins<span class="w"> </span>bridge<span class="w"> </span>telegram<span class="w"> </span>--name<span class="w"> </span>sec<span class="w"> </span>--token-file<span class="w"> </span>~/secrets/tg-bot<span class="w"> </span>--to<span class="w"> </span>secretary
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>reins<span class="w"> </span>bridge<span class="w"> </span>telegram<span class="w"> </span>--name<span class="w"> </span>sec<span class="w"> </span>--token-file<span class="w"> </span>~/secrets/tg-bot<span class="w"> </span>--to<span class="w"> </span>secretary
 </code></pre></div>
 <p>命令会打印一行 <code>/pair &lt;配对码&gt;</code>，在 Telegram 里私聊机器人发出去，10 分钟内有效。之后机器人只认你这个聊天，别人发来的一律忽略、不回复，只留告警。</p>
 <ul>

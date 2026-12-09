@@ -1579,6 +1579,22 @@
 <td>查看有哪些会话，以及消息现在怎么到达</td>
 </tr>
 <tr>
+<td><code>reins session start &lt;名字&gt; --agent &lt;claude\|codex\|pi\|agy&gt; [--task &lt;任务&gt;] [--with &lt;协调者&gt;]</code></td>
+<td>拉起一个有名字的会话；从有名字的会话里运行时，它的协调者就是发起的会话；从普通终端运行时单独为你干活，除非 <code>--with</code> 指定了协调者（在会话里 <code>--with</code> 只能是发起者自己）；TUI 里按这个地址列出；Claude Code 在后台启动，其他三种在 Reins 界面的窗格里，需要 <code>reins tui</code> 开着</td>
+</tr>
+<tr>
+<td><code>reins team assign &lt;名字&gt;[@机器] --to &lt;协调者&gt;[@机器]</code></td>
+<td>把 <code>协调者</code> 设为 <code>名字</code> 的协调者：它发来的消息会标明来自协调者，代表你。配对机器上的会话在那台机器上修改，须在一分钟内确认。在 agent 会话里运行会被拒绝；双方都会收到通知</td>
+</tr>
+<tr>
+<td><code>reins team release &lt;名字&gt;[@机器]</code></td>
+<td>让 <code>名字</code> 退出团队，重新直接为你工作</td>
+</tr>
+<tr>
+<td><code>reins team show</code></td>
+<td>本机谁由谁协调</td>
+</tr>
+<tr>
 <td><code>reins session unregister &lt;名字&gt;</code></td>
 <td>删除名字</td>
 </tr>
@@ -1604,7 +1620,7 @@
 </tr>
 </tbody>
 </table>
-<p>没有监听的 Claude Code 会话和已关闭的 <code>reins pi</code> 会话默认会被无头恢复；Codex 默认进自己的队列，要恢复得加 <code>--wake resume</code>。<code>--wake never</code> 不启动任何进程。详见<a href="../../guides/messages/">会话之间发消息</a>。</p>
+<p>没有监听的 Claude Code 会话和已关闭的 <code>reins pi</code> 会话默认会被无头恢复；Codex 默认进自己的队列，要恢复得加 <code>--wake resume</code>。<code>--wake never</code> 不启动任何进程。<code>--expect-reply 2h</code>（<code>send</code> 和 <code>reply</code> 都可用）在到时仍没收到回复时提醒发件会话一次，本机和跨机都适用。详见<a href="../../guides/messages/">会话之间发消息</a>。</p>
 <h2 id="预览版命令">预览版命令<a class="headerlink" href="#预览版命令" title="Permanent link">&para;</a></h2>
 <p>以下命令使用 <code>0.7.1</code> 预览版：</p>
 <table>

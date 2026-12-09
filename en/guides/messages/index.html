@@ -725,11 +725,35 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#teams-you-assign-reins-records" class="md-nav__link">
+    <span class="md-ellipsis">
+      Teams: you assign, Reins records
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#see-messages-and-their-state" class="md-nav__link">
     <span class="md-ellipsis">
       See messages and their state
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="See messages and their state">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#waiting-for-an-answer" class="md-nav__link">
+    <span class="md-ellipsis">
+      Waiting for an answer
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1339,11 +1363,35 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#teams-you-assign-reins-records" class="md-nav__link">
+    <span class="md-ellipsis">
+      Teams: you assign, Reins records
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#see-messages-and-their-state" class="md-nav__link">
     <span class="md-ellipsis">
       See messages and their state
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="See messages and their state">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#waiting-for-an-answer" class="md-nav__link">
+    <span class="md-ellipsis">
+      Waiting for an answer
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1479,12 +1527,57 @@
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>reins<span class="w"> </span>send<span class="w"> </span>planner<span class="w"> </span>--wake<span class="w"> </span>resume<span class="w"> </span>-m<span class="w"> </span><span class="s2">"CI is broken and needs attention now."</span>
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>reins<span class="w"> </span>send<span class="w"> </span>reviewer<span class="w"> </span>--wake<span class="w"> </span>never<span class="w"> </span>-m<span class="w"> </span><span class="s2">"When you have time."</span>
 </code></pre></div>
+<h2 id="teams-you-assign-reins-records">Teams: you assign, Reins records<a class="headerlink" href="#teams-you-assign-reins-records" title="Permanent link">&para;</a></h2>
+<p>A session on its own works for you directly. When you want one session to lead others, assign it as their
+coordinator. From then on its messages reach them marked "from @lead, your coordinator", and only those speak for
+you: the collaborators act on them, report back to the lead rather than to you, and ask the lead instead of opening
+dialogs. A lead can have a lead of its own, so teams nest.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>reins<span class="w"> </span>team<span class="w"> </span>assign<span class="w"> </span>helper<span class="w"> </span>--to<span class="w"> </span>lead<span class="w">     </span><span class="c1"># lead coordinates helper</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>reins<span class="w"> </span>team<span class="w"> </span>assign<span class="w"> </span>helper@gpu1<span class="w"> </span>--to<span class="w"> </span>lead<span class="w">   </span><span class="c1"># helper runs on the paired machine gpu1</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>reins<span class="w"> </span>team<span class="w"> </span>release<span class="w"> </span>helper<span class="w">              </span><span class="c1"># helper works for you directly again</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>reins<span class="w"> </span>team<span class="w"> </span>show<span class="w">                        </span><span class="c1"># who coordinates whom on this machine</span>
+</code></pre></div>
+<p>You can do the same from a session's menu on the Reins screen (Assign to a coordinator..., Release from @lead), or
+from your paired Telegram chat with <code>/assign helper lead</code>, <code>/release helper</code> and <code>/team</code>; the bridge carries out
+those commands itself, answers in the chat and never passes them to a session.</p>
+<p>A session that starts another one makes it its collaborator:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>reins<span class="w"> </span>session<span class="w"> </span>start<span class="w"> </span>helper<span class="w"> </span>--agent<span class="w"> </span>claude<span class="w"> </span>--task<span class="w"> </span><span class="s2">"Check the plots in figs/ against the paper"</span>
+</code></pre></div>
+<p>Run in a named session, this starts <code>helper</code> on that task with the caller as its coordinator. Run from a plain
+shell, <code>helper</code> works on its own task for you, unless <code>--with NAME</code> names its coordinator. Claude Code starts in the
+background; Codex, Pi and Antigravity run in a pane of the Reins screen, so <code>reins tui</code> must be running. Without
+<code>--task</code> it waits to be given one.</p>
+<p>How it holds together:</p>
+<ul>
+<li><strong>One record.</strong> The collaborator's name record holds its coordinator: <code>lead</code>, or <code>lead@gpu1</code> for a session on a
+  paired machine. It lives on the collaborator's machine only. Assigning a session on another machine is done on
+  that machine: the request goes through the pairing and must be confirmed within a minute, or the command fails
+  and nothing changes.</li>
+<li><strong>Checked at delivery.</strong> Reins marks a message as the coordinator's when it arrives, on the receiving machine,
+  from that machine's record. Only the direct coordinator counts, never its own lead. Every other message is
+  another agent's words, as before.</li>
+<li><strong>Kept consistent.</strong> Both sessions must exist, a session cannot lead itself, and a loop on this machine is
+  refused. A lead that still has members here cannot be renamed or unregistered until you release or reassign
+  them. A loop across machines is not detected; <code>reins team show</code> on each machine shows it, and <code>release</code> undoes it.</li>
+<li><strong>Visible.</strong> Each change sends the sessions it concerns a message saying what changed, so the messages are the
+  record. Unpairing a machine also ends every coordinator role it held here, and the collaborators are told.</li>
+<li><strong>No dialogs where nobody answers.</strong> A session with a coordinator never opens a dialog (a question with options, a
+  plan to approve), and neither does any session you talk to from Telegram. In Claude Code, Reins refuses question
+  dialogs and plan mode there; Codex, Pi and Antigravity follow the rule from their skill and the notice they get. A session with no coordinator,
+  at the top of a team or on its own, may open one at the terminal.</li>
+</ul>
+<p>Only you set teams: <code>reins team assign</code> and <code>release</code> refuse to run inside an agent session, and an agent that starts
+a session can make only itself its coordinator. This guards against mistakes, not against a determined agent: an
+agent runs as your own system user and could bypass the CLI. A paired machine is trusted the same way: what it sends
+as a team request is taken as its user's. A coordinator on another machine is known by its name there, so if that
+name later goes to another session, release the collaborators first. Since every change is announced to both
+sides, none goes unseen.</p>
 <h2 id="see-messages-and-their-state">See messages and their state<a class="headerlink" href="#see-messages-and-their-state" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>reins<span class="w"> </span>session<span class="w"> </span>list<span class="w">        </span><span class="c1"># who is here, and how a message reaches them now</span>
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>reins<span class="w"> </span>inbox<span class="w">               </span><span class="c1"># unread messages for this session</span>
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>reins<span class="w"> </span>inbox<span class="w"> </span>--sent<span class="w">        </span><span class="c1"># what you sent and what became of it</span>
-<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>reins<span class="w"> </span>inbox<span class="w"> </span>--thread<span class="w"> </span>&lt;ID&gt;<span class="w"> </span><span class="c1"># a whole thread</span>
-<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>reins<span class="w"> </span>message<span class="w"> </span>show<span class="w"> </span>&lt;ID&gt;<span class="w">   </span><span class="c1"># read one message</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>reins<span class="w"> </span>session<span class="w"> </span>list<span class="w">        </span><span class="c1"># who is here, and how a message reaches them now</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>reins<span class="w"> </span>inbox<span class="w">               </span><span class="c1"># unread messages for this session</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>reins<span class="w"> </span>inbox<span class="w"> </span>--sent<span class="w">        </span><span class="c1"># what you sent and what became of it</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>reins<span class="w"> </span>inbox<span class="w"> </span>--thread<span class="w"> </span>&lt;ID&gt;<span class="w"> </span><span class="c1"># a whole thread</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>reins<span class="w"> </span>message<span class="w"> </span>show<span class="w"> </span>&lt;ID&gt;<span class="w">   </span><span class="c1"># read one message</span>
 </code></pre></div>
 <p>A state says only what is known:</p>
 <table>
@@ -1525,6 +1618,11 @@
 </tr>
 </tbody>
 </table>
+<h3 id="waiting-for-an-answer">Waiting for an answer<a class="headerlink" href="#waiting-for-an-answer" title="Permanent link">&para;</a></h3>
+<p>When a session hands out work and needs the answer, it adds <code>--expect-reply</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>reins<span class="w"> </span>send<span class="w"> </span>reviewer@gpu1<span class="w"> </span>--expect-reply<span class="w"> </span>2h<span class="w"> </span>-m<span class="w"> </span><span class="s2">"Review feature/queue and tell me what blocks the merge."</span>
+</code></pre></div>
+<p>If no answer has come back after 2 hours, Reins sends the sender one reminder that says what became of the message (<code>queued</code>, <code>published</code>, <code>acked</code>, ...), so the sender can ask again, carry on, or tell you. A reply with <code>reins reply</code>, or any later message to the sender on that thread, counts as an answer. The wait works the same on this machine, on a paired machine and through a Telegram bridge: the sender's machine keeps track of it, and the other side never sees it. Waits run from 1 minute to 30 days (<code>30m</code>, <code>4h</code>, <code>2d</code>); a plain shell has nobody to remind, so only a named session can use it. Reins reminds once and does not nag the recipient.</p>
 <h2 id="agents-that-will-not-stop-talking">Agents that will not stop talking<a class="headerlink" href="#agents-that-will-not-stop-talking" title="Permanent link">&para;</a></h2>
 <p>Two agents replying to each other can go on indefinitely, so Reins sets limits for you:</p>
 <table>
@@ -1562,43 +1660,43 @@
 </tbody>
 </table>
 <p>At a limit the command refuses and tells the agent to stop and tell you. The alert is for people only and is not sent to any agent, so it cannot become the next turn. It shows in <code>reins status</code> and <code>reins doctor</code>, and you can read and clear it with:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>reins<span class="w"> </span>message<span class="w"> </span>alerts
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>reins<span class="w"> </span>message<span class="w"> </span>alerts<span class="w"> </span>--clear
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>reins<span class="w"> </span>message<span class="w"> </span>alerts
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>reins<span class="w"> </span>message<span class="w"> </span>alerts<span class="w"> </span>--clear
 </code></pre></div>
 <p>To change the limits, write them in <code>~/.reins/link/config.yaml</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nt">limits</span><span class="p">:</span>
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w">  </span><span class="nt">hop</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">60</span>
-<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="w">  </span><span class="nt">pair_per_hour</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">240</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="nt">limits</span><span class="p">:</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">  </span><span class="nt">hop</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">60</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="w">  </span><span class="nt">pair_per_hour</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">240</span>
 </code></pre></div>
 <h2 id="between-machines">Between machines<a class="headerlink" href="#between-machines" title="Permanent link">&para;</a></h2>
 <p>Pair two machines once, then send to <code>name@machine</code>. Everything else works as on one machine: replies, the inbox, states and limits.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>reins<span class="w"> </span>send<span class="w"> </span>reviewer@gpu1<span class="w"> </span>-m<span class="w"> </span><span class="s2">"feature/queue is ready for review"</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>reins<span class="w"> </span>send<span class="w"> </span>reviewer@gpu1<span class="w"> </span>-m<span class="w"> </span><span class="s2">"feature/queue is ready for review"</span>
 </code></pre></div>
 <p><strong>Pair over SSH</strong> by running one command on the machine that can SSH to the other. Nothing needs doing on the other side.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>gpu1<span class="w">          </span><span class="c1"># an alias from ~/.ssh/config, or user@host</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>gpu1<span class="w">          </span><span class="c1"># an alias from ~/.ssh/config, or user@host</span>
 </code></pre></div>
 <p>One direction is enough. If your laptop can SSH into an AutoDL container but the container cannot reach back, the side that connects carries messages both ways and the other side never connects out. Reins must be installed there (<code>reins setup</code> puts it at <code>~/.reins/bin/reins</code>), and <code>ssh gpu1</code> must log in without a password prompt.</p>
 <p><strong>Pair through a shared directory</strong> when both machines see the same directory (NFS, JuiceFS, a shared cloud disk). No network connection is needed.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w">                </span><span class="c1"># first machine: prints a pairing code</span>
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--code<span class="w"> </span>&lt;code&gt;<span class="w">  </span><span class="c1"># second machine, with its own path to it</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w">                </span><span class="c1"># first machine: prints a pairing code</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--code<span class="w"> </span>&lt;code&gt;<span class="w">  </span><span class="c1"># second machine, with its own path to it</span>
 </code></pre></div>
 <p>The pairing code holds the pair's key and works once; pass it on yourself. From then on every file in the directory is signed with that key, and a file anyone else puts there is never read. Message text in the directory is not encrypted, so use it only when every account that can read the directory is yours. Both machines must use the same OS account (the same uid) for it.</p>
 <p><strong>When only a machine in between sees the shared directory</strong>: say this machine can SSH to hub, hub and gpu2 share <code>/workspace</code>, and nothing connects this machine to gpu2. Nothing needs to relay through hub: this machine reads and writes the shared directory on hub over SSH and pairs with gpu2 directly:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/workspace/.reins_link<span class="w"> </span>--via<span class="w"> </span>hub<span class="w">        </span><span class="c1"># here: the absolute path as hub sees it</span>
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/workspace/.reins_link<span class="w"> </span>--code<span class="w"> </span>&lt;code&gt;<span class="w">    </span><span class="c1"># gpu2: as for any shared directory</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/workspace/.reins_link<span class="w"> </span>--via<span class="w"> </span>hub<span class="w">        </span><span class="c1"># here: the absolute path as hub sees it</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/workspace/.reins_link<span class="w"> </span>--code<span class="w"> </span>&lt;code&gt;<span class="w">    </span><span class="c1"># gpu2: as for any shared directory</span>
 </code></pre></div>
 <p>From then on <code>reins send reviewer@gpu2</code> arrives directly, and replies come straight back. Hub only stores the files: it keeps neither the pairing nor its key, so it cannot forge a message, though an account on hub that can read the directory can read the text, as with any shared directory. The account you log in as on hub and the one on gpu2 must have the same uid. Hub needs a Reins that has <code>--via</code> (<code>_link-box --dir</code>); if it is too old, <code>reins link list</code> says to upgrade it there. The SSH command can be swapped for a multi-hop wrapper with <code>REINS_SSH</code>, as for <code>reins link connect HOST</code>.</p>
 <p><strong>Join from an image</strong> when one image starts on many machines: each container joins and names itself, with no pairing one by one. On a machine that runs for good and sees the shared directory, open a join code:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--standing
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--standing
 </code></pre></div>
 <p>In the container you make the image from, run this once, then commit it:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--code<span class="w"> </span>&lt;join<span class="w"> </span>code&gt;<span class="w"> </span>--on-start<span class="w"> </span>--as<span class="w"> </span><span class="s1">'gpu-{n}'</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>reins<span class="w"> </span>link<span class="w"> </span>connect<span class="w"> </span>--dir<span class="w"> </span>/mnt/shared/reins-link<span class="w"> </span>--code<span class="w"> </span>&lt;join<span class="w"> </span>code&gt;<span class="w"> </span>--on-start<span class="w"> </span>--as<span class="w"> </span><span class="s1">'gpu-{n}'</span>
 </code></pre></div>
 <p>That container is now a template and does not join itself. Each time the image starts on a machine, it joins as a new machine: <code>gpu-1</code>, <code>gpu-2</code> and so on. A restart, or a new container on the same <code>~/.reins</code> volume, keeps the name. Environment variables change things at start: <code>REINS_NODE_NAME</code> (this machine's name or rule; <code>{host}</code> is its host name), <code>REINS_LINK_CODE</code> (the join code, so the image does not hold it) and <code>REINS_LINK_DIR</code> (the shared directory's path on this machine). Run the containers with the main machine's uid, and start the daemon with the container (<code>reins daemon</code> in the foreground). The join code is a credential: keep the image private. Run <code>--standing</code> again for a new code; <code>reins link remove --standing</code> ends it. Machines that join this way message the main machine only.</p>
 <p><strong>See and remove:</strong></p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>reins<span class="w"> </span>link<span class="w"> </span>list<span class="w">            </span><span class="c1"># paired machines, their sessions, last contact and errors</span>
-<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>reins<span class="w"> </span>session<span class="w"> </span>list<span class="w">         </span><span class="c1"># their sessions are listed too, as name@machine</span>
-<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>reins<span class="w"> </span>link<span class="w"> </span>remove<span class="w"> </span>gpu1<span class="w">     </span><span class="c1"># unpair; the other machine is told</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>reins<span class="w"> </span>link<span class="w"> </span>list<span class="w">            </span><span class="c1"># paired machines, their sessions, last contact and errors</span>
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>reins<span class="w"> </span>session<span class="w"> </span>list<span class="w">         </span><span class="c1"># their sessions are listed too, as name@machine</span>
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>reins<span class="w"> </span>link<span class="w"> </span>remove<span class="w"> </span>gpu1<span class="w">     </span><span class="c1"># unpair; the other machine is told</span>
 </code></pre></div>
 <p><strong>What is different:</strong></p>
 <ul>
@@ -1610,7 +1708,7 @@
 </ul>
 <h2 id="from-telegram">From Telegram<a class="headerlink" href="#from-telegram" title="Permanent link">&para;</a></h2>
 <p>Connect a Telegram bot to a session and what you send the bot on your phone reaches that session, starting it if it is closed; the session can send its reports straight to your Telegram too. It works the same for Claude Code, Codex, Pi and Antigravity, with no harness channel feature needed.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>reins<span class="w"> </span>bridge<span class="w"> </span>telegram<span class="w"> </span>--name<span class="w"> </span>sec<span class="w"> </span>--token-file<span class="w"> </span>~/secrets/tg-bot<span class="w"> </span>--to<span class="w"> </span>secretary
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>reins<span class="w"> </span>bridge<span class="w"> </span>telegram<span class="w"> </span>--name<span class="w"> </span>sec<span class="w"> </span>--token-file<span class="w"> </span>~/secrets/tg-bot<span class="w"> </span>--to<span class="w"> </span>secretary
 </code></pre></div>
 <p>The command prints a line <code>/pair &lt;code&gt;</code>; send it to the bot in a private Telegram chat within 10 minutes. From then on the bot listens only to that chat: anyone else is ignored and not answered, with an alert left for you.</p>
 <ul>

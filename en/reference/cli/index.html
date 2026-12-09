@@ -1579,6 +1579,22 @@
 <td>See the sessions, and how a message reaches each one now</td>
 </tr>
 <tr>
+<td><code>reins session start &lt;name&gt; --agent &lt;claude\|codex\|pi\|agy&gt; [--task &lt;task&gt;] [--with &lt;coordinator&gt;]</code></td>
+<td>Start a named session: run in a named session, its coordinator is that session; from a plain shell it works on its own task, unless <code>--with</code> names a coordinator (inside a session <code>--with</code> can only name the caller). Listed in the TUI at that address; Claude Code starts in the background, the other three in a pane of the Reins screen, so <code>reins tui</code> must be running</td>
+</tr>
+<tr>
+<td><code>reins team assign &lt;name&gt;[@machine] --to &lt;lead&gt;[@machine]</code></td>
+<td>Make <code>lead</code> the coordinator of <code>name</code>: its messages reach <code>name</code> marked as the coordinator's and speak for you. A session on a paired machine is changed there and must confirm within a minute. Refused inside an agent session; both sides get a notice</td>
+</tr>
+<tr>
+<td><code>reins team release &lt;name&gt;[@machine]</code></td>
+<td>Take <code>name</code> out of its team; it works for you directly again</td>
+</tr>
+<tr>
+<td><code>reins team show</code></td>
+<td>Who coordinates whom on this machine</td>
+</tr>
+<tr>
 <td><code>reins session unregister &lt;name&gt;</code></td>
 <td>Remove a name</td>
 </tr>
@@ -1604,7 +1620,7 @@
 </tr>
 </tbody>
 </table>
-<p>A Claude Code session with nothing listening, or a closed <code>reins pi</code> session, is resumed headless by default. Codex holds the message in its queue unless you pass <code>--wake resume</code>. <code>--wake never</code> starts nothing. See <a href="../../guides/messages/">Messages between sessions</a>.</p>
+<p>A Claude Code session with nothing listening, or a closed <code>reins pi</code> session, is resumed headless by default. Codex holds the message in its queue unless you pass <code>--wake resume</code>. <code>--wake never</code> starts nothing. <code>--expect-reply 2h</code> (on <code>send</code> and <code>reply</code>) reminds the sending session once if no reply has come back by then, here or across machines. See <a href="../../guides/messages/">Messages between sessions</a>.</p>
 <h2 id="preview-commands">Preview commands<a class="headerlink" href="#preview-commands" title="Permanent link">&para;</a></h2>
 <p>These commands use the <code>0.7.1</code> preview:</p>
 <table>

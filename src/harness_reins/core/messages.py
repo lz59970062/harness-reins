@@ -43,6 +43,27 @@ DEFAULT_LIMITS = {
 }
 
 
+_WAIT = re.compile(r"([1-9][0-9]{0,4})([mhd])")
+_WAIT_UNITS = {"m": 60, "h": 3600, "d": 86400}
+WAIT_LIMIT = 30 * 86400
+
+
+def parse_wait(value: str) -> float:
+    """``--expect-reply``: 30m, 4h or 2d, in seconds; at most 30 days."""
+    match = _WAIT.fullmatch(value.strip())
+    if match is None or int(match[1]) * _WAIT_UNITS[match[2]] > WAIT_LIMIT:
+        raise ValueError(f"{value!r} is not a wait like 30m, 4h or 2d (at most 30d)")
+    return float(int(match[1]) * _WAIT_UNITS[match[2]])
+
+
+def wait_text(seconds: float) -> str:
+    """The wait in its largest whole unit: 2d, 4h or 90m (60m reads 1h)."""
+    for unit in ("d", "h", "m"):
+        if seconds >= _WAIT_UNITS[unit] and seconds % _WAIT_UNITS[unit] == 0:
+            return f"{int(seconds // _WAIT_UNITS[unit])}{unit}"
+    return f"{int(seconds)}s"
+
+
 class Refused(ValueError):
     """A message or registration Reins will not accept; ``code`` is stable, the text is for people."""
 

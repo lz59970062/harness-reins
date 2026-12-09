@@ -114,6 +114,16 @@ reins message show <ID>   # 读一条消息
 | `expired` | 7 天内没人读 |
 | `canceled` | 被 `reins cancel` 撤销 |
 
+### 等对方回复
+
+会话派出任务、需要等结果时，加上 `--expect-reply`：
+
+```bash
+reins send reviewer@gpu1 --expect-reply 2h -m "审一下 feature/queue，告诉我什么挡住了合并。"
+```
+
+2 小时后还没收到回复，Reins 会给发件会话发一次提醒，写明那条消息现在的状态（`queued`、`published`、`acked` 等），由它决定再问一次、先做别的，还是告诉你。用 `reins reply` 回复，或者之后在同一个对话里发给发件人的任何消息，都算回复。本机、配对的另一台机器、Telegram 桥接都一样：等待只记在发件人这台机器上，对方看不到。时长从 1 分钟到 30 天（`30m`、`4h`、`2d`）；普通 shell 没有可提醒的会话，只有命名会话能用。Reins 只提醒一次，也不会去催收件人。
+
 ## 防止 Agent 没完没了
 
 两个 Agent 互相回复可能一直停不下来。Reins 替你设了上限：

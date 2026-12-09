@@ -22,6 +22,9 @@
   Claude Code session that has a coordinator (it asks the coordinator) and for any Claude Code session your user
   reaches through a Telegram bridge (it asks there with `reins send me@BRIDGE`); a session with no coordinator may
   still open one at the terminal. Every skill carries the rule for all harnesses.
+- `reins send NAME --expect-reply 2h` (and `reins reply`) reminds the sending session once if no answer has come
+  back by then, saying what became of the message. It works on this machine, across paired machines and through a
+  Telegram bridge; only the sender's machine keeps track of the wait.
 
 ## 0.15.4 — 2026-12-06
 

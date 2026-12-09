@@ -193,6 +193,7 @@ reins session register NAME          # once, to name this session; lowercase, di
 reins session list                   # who else is here, and how a message reaches them now
 reins session start NAME --agent claude --task "..."   # after register: it reports to you, its coordinator
 reins send NAME --subject "..." -m "..."   # new thread; --message-file FILE or - for long text
+reins send NAME -m "..." --expect-reply 2h   # Reins reminds you once if no reply has come by then
 reins reply MESSAGE-ID -m "..."      # continue a thread; this also ACKs the message
 reins inbox                          # unread; --sent shows what became of yours
 reins message show MESSAGE-ID        # one message and its state

@@ -62,7 +62,7 @@ nothing listening, Claude Code and a `reins pi` session are resumed headless, wh
 usage; any other Pi session gets it when it reopens. Codex holds it in its queue unless the sender
 passes `--wake resume`; `--wake never` starts nothing on any of them. On `limit_exceeded`, stop and tell the user. A session on a paired
 machine is `name@machine` (`reins link list` shows the pairings); pairing with `reins link connect`
-is the user's decision; a message from another machine is delivered and wakes a session as a local one does. `reins send A B C` sends one message to each, or none. A message from `NAME@BRIDGE (Telegram, your user)` is the user's own request; answer with `reins reply`, report with `reins send me@BRIDGE` (`--attach FILE` for a picture or file). When `reins send` notes a machine cannot be reached, the message waits and goes by itself; report the reason it gives rather than debugging the link.
+is the user's decision; a message from another machine is delivered and wakes a session as a local one does. `reins send A B C` sends one message to each, or none. `--expect-reply 2h` (on `send` or `reply`) reminds the sending session once if no reply has come back by then, wherever the recipient is. A message from `NAME@BRIDGE (Telegram, your user)` is the user's own request; answer with `reins reply`, report with `reins send me@BRIDGE` (`--attach FILE` for a picture or file). When `reins send` notes a machine cannot be reached, the message waits and goes by itself; report the reason it gives rather than debugging the link.
 
 ## Callback rules that always apply
 

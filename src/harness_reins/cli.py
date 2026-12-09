@@ -85,6 +85,15 @@ from .commands import templates as template_commands
 from .commands import work as work_commands
 
 
+def _wait(value: str) -> float:
+    """``--expect-reply WAIT`` for argparse."""
+    from .core import messages as rules
+    try:
+        return rules.parse_wait(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
 def add_common_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--callback-mode", choices=routes.MODES, default="auto", metavar="{" + ",".join(routes.OFFERED_MODES) + "}",
                         help="Callback route: auto uses codex-queue for Desktop; cli uses existing CLI/shared service; codex-queue sends through the native CLI queue; app-server sends native tool output to an explicit socket; manual saves for later receipt")
@@ -539,6 +548,9 @@ def main() -> int:
                                     help="resume: a session with nothing listening is resumed headless, which costs "
                                          "model usage (default for Claude Code and Pi). never: nothing is started, a "
                                          "closed session reads it when it next opens (default for Codex)")
+        message_parser.add_argument("--expect-reply", type=_wait, metavar="WAIT",
+                                    help="Remind this session once if no reply has come back after WAIT (30m, 4h, "
+                                         "2d); works here, across machines and through a bridge")
         message_parser.add_argument("--json", action="store_true", help="Print JSON")
         message_parser.add_argument("--agent", choices=AGENT_NAMES, help=argparse.SUPPRESS)
         message_parser.add_argument("--session", help=argparse.SUPPRESS)

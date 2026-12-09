@@ -137,6 +137,16 @@ A state says only what is known:
 | `expired` | Nobody read it within 7 days |
 | `canceled` | Withdrawn with `reins cancel` |
 
+### Waiting for an answer
+
+When a session hands out work and needs the answer, it adds `--expect-reply`:
+
+```bash
+reins send reviewer@gpu1 --expect-reply 2h -m "Review feature/queue and tell me what blocks the merge."
+```
+
+If no answer has come back after 2 hours, Reins sends the sender one reminder that says what became of the message (`queued`, `published`, `acked`, ...), so the sender can ask again, carry on, or tell you. A reply with `reins reply`, or any later message to the sender on that thread, counts as an answer. The wait works the same on this machine, on a paired machine and through a Telegram bridge: the sender's machine keeps track of it, and the other side never sees it. Waits run from 1 minute to 30 days (`30m`, `4h`, `2d`); a plain shell has nobody to remind, so only a named session can use it. Reins reminds once and does not nag the recipient.
+
 ## Agents that will not stop talking
 
 Two agents replying to each other can go on indefinitely, so Reins sets limits for you:

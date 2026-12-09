@@ -237,6 +237,7 @@ def send(queue: Path, args: argparse.Namespace, to: str, *, subject: Optional[st
     guard = None if held else link.lock(queue)
     try:
         sender_name, sender_harness = _sender(queue, args)
+        remind = _expecting(args, sender_name)
         target = link.load_session(queue, to)
         if target is None:
             known = ", ".join(sorted(str(item["name"]) for item in link.sessions(queue))) or "none registered"
@@ -257,7 +258,8 @@ def send(queue: Path, args: argparse.Namespace, to: str, *, subject: Optional[st
             ttl_days=limits["ttl_days"], now=now)
         while link.message_path(queue, str(message["id"])).exists():  # the same millisecond and random part
             message["id"] = rules.new_message_id(now)
-        _admit(queue, message, target, wake=wake, sender=str(sender_name or rules.SHELL_SENDER), limits=limits, now=now)
+        _admit(queue, message, target, wake=wake, sender=str(sender_name or rules.SHELL_SENDER), limits=limits, now=now,
+               local={"remind": dict(remind, since=now, at=now + remind["after"])} if remind else None)
         _expect_waiter(args)
         return message
     finally:
@@ -404,6 +406,7 @@ def _send_remote(queue: Path, args: argparse.Namespace, name: str, alias: str, *
     try:
         peer = _active_peer(queue, alias)
         sender_name, sender_harness = _sender(queue, args)
+        remind = _expecting(args, sender_name)
         parent = None
         if reply_to is not None:
             parent = link.load_message(queue, reply_to)
@@ -434,6 +437,8 @@ def _send_remote(queue: Path, args: argparse.Namespace, name: str, alias: str, *
         # maintain(); writing the outbox file twice is harmless, the receiver takes a message once.
         record = dict(message, sent={"peer": alias, "state": "queued", "at": now, "code": None, "reason": None,
                                      "wire": data.decode("utf-8")})
+        if remind:  # kept here only: the other machine never sees it, the answer comes back to this one
+            record["sent"]["remind"] = dict(remind, since=now, at=now + remind["after"])
         link.save_sent(queue, record)
         _write_outbox(queue, record)
         _expect_waiter(args)
@@ -489,6 +494,7 @@ def _send_bridge(queue: Path, args: argparse.Namespace, name: str, bridge_name: 
     try:
         bridge = _paired_bridge(queue, name, bridge_name)
         sender_name, sender_harness = _sender(queue, args)
+        remind = _expecting(args, sender_name)
         made_up = bool(files) and not body and not subject
         if made_up:
             subject = ", ".join(path.name for path in files)[:rules.SUBJECT_LIMIT]
@@ -532,6 +538,8 @@ def _send_bridge(queue: Path, args: argparse.Namespace, name: str, bridge_name: 
         _count(queue, thread, rates, sender, label, now)
         record = dict(message, sent={"bridge": bridge_name, "state": "queued", "at": now, "code": None,
                                      "reason": None, "wire": wire})
+        if remind:
+            record["sent"]["remind"] = dict(remind, since=now, at=now + remind["after"])
         link.save_sent(queue, record)
         _write_outbox(queue, record)
         _expect_waiter(args)
@@ -1106,9 +1114,75 @@ def maintain(queue: Path, *, now: Optional[float] = None) -> None:
         except (KeyError, TypeError, OSError, rules.Refused) as exc:
             print(f"reins: warning: could not maintain sent message {record.get('id')}: {exc}", file=sys.stderr)
     _prune_attachments(queue, moment, (limits["ttl_days"] + limits["retention_days"]) * 86400)
+    _remind(queue, moment)
     for thread in link.all_threads(queue):
         if isinstance(thread.get("last_at"), (int, float)) and moment - thread["last_at"] >= limits["retention_days"] * 86400:
             link.remove_thread(queue, str(thread["id"]))
+
+
+def _expecting(args: argparse.Namespace, sender_name: Optional[str]) -> Optional[dict[str, float]]:
+    """``--expect-reply``: how long to wait for an answer before the sender is reminded, once."""
+    after = getattr(args, "expect_reply", None)
+    if after is None:
+        return None
+    if sender_name is None:
+        raise rules.Refused("invalid_record", "--expect-reply reminds the sending session, and a shell has none to "
+                                              "remind; nothing was sent. Send it from a named session.")
+    return {"after": float(after)}
+
+
+def _remind(queue: Path, now: float) -> None:
+    """Tower hook: tell a sender, once, that a message it expected an answer to has had none in time.
+
+    Checked on the sender's machine only, for messages here, on a paired machine or behind a bridge alike:
+    any answer, ``reins reply`` from wherever it was read, arrives here on the same thread, addressed to the
+    sender. Any later message there to the sender counts, read or not. A person in a chat rarely uses the
+    app's reply, so anything they write to the sender through that bridge afterwards counts as well.
+    """
+    messages = link.all_messages(queue)
+    answered: dict[tuple[object, object], float] = {}
+    for message in messages:
+        local = message.get("local") or {}
+        at = local.get("admitted_at")
+        if isinstance(at, (int, float)):
+            for key in ((message.get("thread"), local.get("name")), (f"bridge:{local.get('bridge')}", local.get("name"))):
+                answered[key] = max(answered.get(key, 0.0), float(at))
+    due = []
+    for record, place in [(item, "local") for item in messages] + [(item, "sent") for item in link.all_sent(queue)]:
+        try:
+            remind = (record.get(place) or {}).get("remind")
+            if not isinstance(remind, dict) or remind.get("done") or now < float(remind["at"]):
+                continue
+            sender = record["from"].get("name")
+            last = answered.get((record.get("thread"), sender), 0.0)
+            if place == "sent" and record["sent"].get("bridge"):
+                last = max(last, answered.get((f"bridge:{record['sent']['bridge']}", sender), 0.0))
+            if last <= float(remind["since"]):
+                due.append((str(record["id"]), place))
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            print(f"reins: warning: could not check the reply wait of {record.get('id')}: {exc}", file=sys.stderr)
+    for message_id, place in due:
+        try:
+            guard = link.lock(queue)
+            try:  # marked before it is sent: a reminder may be lost to a crash, never repeated
+                record = link.load_message(queue, message_id) if place == "local" else link.load_sent(queue, message_id)
+                if record is None or record[place]["remind"].get("done"):
+                    continue
+                record[place]["remind"]["done"] = now
+                (link.save_message if place == "local" else link.save_sent)(queue, record)
+            finally:
+                queue_store.release_owner_lock(guard, remove=False)
+            row = summary(queue, record)
+            waited = rules.wait_text(float(record[place]["remind"]["after"]))
+            subject = f"No reply from @{row['to']} yet"
+            body = (f"Your message {message_id} to @{row['to']} (\"{row['subject']}\") has had no reply for {waited}. "
+                    f"It is {row['state']} there; `reins message show {message_id}` has the details. Decide what "
+                    f"comes next: ask again with `reins send {row['to']}`, carry on without it, or tell your user. "
+                    "Reins reminds you once.")
+            send(queue, argparse.Namespace(reins_notice=True), str(record["from"]["name"]), subject=subject,
+                 body=body, refs=[])
+        except (KeyError, TypeError, OSError, rules.Refused) as exc:
+            print(f"reins: warning: could not remind the sender of {message_id}: {exc}", file=sys.stderr)
 
 
 def _prune_attachments(queue: Path, now: float, keep: float) -> None:

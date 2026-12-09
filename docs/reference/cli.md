@@ -80,7 +80,7 @@ reins agent --help
 | `reins message show <消息ID>` | 读一条消息和它的状态 |
 | `reins message alerts` | 查看被限额拦下的对话；`--clear` 清除 |
 
-没有监听的 Claude Code 会话和已关闭的 `reins pi` 会话默认会被无头恢复；Codex 默认进自己的队列，要恢复得加 `--wake resume`。`--wake never` 不启动任何进程。详见[会话之间发消息](../guides/messages.md)。
+没有监听的 Claude Code 会话和已关闭的 `reins pi` 会话默认会被无头恢复；Codex 默认进自己的队列，要恢复得加 `--wake resume`。`--wake never` 不启动任何进程。`--expect-reply 2h`（`send` 和 `reply` 都可用）在到时仍没收到回复时提醒发件会话一次，本机和跨机都适用。详见[会话之间发消息](../guides/messages.md)。
 
 ## 预览版命令
 

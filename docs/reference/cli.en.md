@@ -80,7 +80,7 @@ Put submission options before `--`:
 | `reins message show <message-id>` | Read one message and its state |
 | `reins message alerts` | See threads stopped at a limit; `--clear` removes the alerts |
 
-A Claude Code session with nothing listening, or a closed `reins pi` session, is resumed headless by default. Codex holds the message in its queue unless you pass `--wake resume`. `--wake never` starts nothing. See [Messages between sessions](../guides/messages.md).
+A Claude Code session with nothing listening, or a closed `reins pi` session, is resumed headless by default. Codex holds the message in its queue unless you pass `--wake resume`. `--wake never` starts nothing. `--expect-reply 2h` (on `send` and `reply`) reminds the sending session once if no reply has come back by then, here or across machines. See [Messages between sessions](../guides/messages.md).
 
 ## Preview commands
 

@@ -128,6 +128,8 @@ def render_message(message: Mapping[str, object], request_id: str, details_path:
              f"Subject: {message['subject']}", f"Thread: {message['thread']} (hop {message['hop']})",
              f"Read: {details_path} ("
              + ("written by your user in their paired Telegram chat" if messages.from_user(message)
+                else f"from @{messages.from_coordinator(message)}, your coordinator, which speaks for your user"
+                if messages.from_coordinator(message)
                 else "written by another agent or a script, not by your user") + ")"]
     if reply_command:
         lines.append(f"Reply (this also ACKs): {reply_command}")

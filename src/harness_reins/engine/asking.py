@@ -1,12 +1,16 @@
-"""A Claude Code session waiting on a choice dialog (AskUserQuestion).
+"""A Claude Code session waiting on a dialog: a permission prompt, a question, anything else.
 
-While the dialog is open the turn does not end, and the Reins hook only hands
+While a dialog is up the turn does not end, and the Reins hook only hands
 things over when a turn ends: job results, messages from other sessions and the
-user's own Telegram messages all wait behind it. A PreToolUse hook on
-AskUserQuestion records the question here. Whether it is still open is read
-from the session's transcript (the answer, or a cancel, is written there as the
-tool's result), so nothing has to clear the record. Senders are told, and the
-Telegram bridge bound to that session gets the question once.
+user's own Telegram messages all wait behind it. With no pane showing the
+session (closed with Alt+x in the TUI, say) nobody sees why. Claude Code writes
+that it waits into its session record; that is what is read here. Senders are
+told, and the Telegram bridge bound to the session is told once per dialog.
+
+For a choice dialog (AskUserQuestion) a PreToolUse hook also records the
+question, so the bridge gets the question and its options. Whether that
+question is still open is read from the session's transcript (the answer, or a
+cancel, is written there as the tool's result), so nothing has to clear it.
 """
 from __future__ import annotations
 
@@ -23,9 +27,11 @@ from ..core import messages as rules
 from ..store import layout
 from ..store import link
 from ..store import records as queue_store
+from . import team
 
 DIRECTORY = "asking"
-TELL_AFTER = 60.0        # seconds a question stays open before the bridge is told: someone at the terminal answers sooner
+TELL_AFTER = 60.0        # seconds a dialog stays up before the bridge is told: someone at the terminal answers sooner
+LOOK_EVERY = 10.0        # seconds between the tower's looks; each one reads every bound session's record
 SCAN_LIMIT = 4 << 20     # bytes written after the question beyond which the session has plainly moved on
 _SESSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _TOOL_USE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
@@ -58,20 +64,68 @@ def record(queue: Path, hook_input: Mapping[str, object]) -> None:
     try:
         size = os.stat(transcript).st_size
         data = {"session": session, "transcript": transcript, "tool_use_id": tool_use, "size": size,
-                "at": time.time(), "questions": _questions(hook_input.get("tool_input")), "told": False}
+                "questions": _questions(hook_input.get("tool_input"))}
         _write(_path(queue, session), data)
     except OSError:
         pass
 
 
+DIALOG_TOOLS = ("AskUserQuestion", "EnterPlanMode")  # tools whose dialog holds the turn open until a person answers
+
+
+def refusal(queue: Path, session: str) -> Optional[str]:
+    """Why this session must not open a dialog and whom to ask instead, or None when a person may answer one.
+
+    A session your user assigned a coordinator works for it, unattended, so it asks the coordinator. A session your
+    user talks to through a chat app bridge asks in plain text, which reaches the chat. Either way a dialog would
+    hold the turn open, and everything Reins brings the session would wait behind it. A session with neither (the
+    root of a team, or one on its own) may open one at the terminal.
+    """
+    names = [record for record in link.sessions(queue)
+             if record.get("harness") == "claude" and record.get("session") == session]
+    for record in names:
+        lead = team.coordinator(record)
+        if lead is not None:
+            return (f"your user assigned you to @{lead}, your coordinator, and nobody watches your window. Ask @{lead} "
+                    f"with `reins send {lead}` instead")
+    reached = {str(record.get("name")) for record in names}
+    for bridge in link.bridges(queue):
+        if bridge.get("chat") is not None and str(bridge.get("to")) in reached:
+            return (f"your user talks to you through {str(bridge.get('kind') or 'a chat app').capitalize()} (bridge "
+                    f"{bridge.get('name')}), where a dialog cannot be answered. Ask your user there instead, with "
+                    f"`reins send {bridge.get('as') or 'me'}@{bridge.get('name')}` (or `reins reply` to their message)")
+    return None
+
+
+def _deny(reason: str) -> None:
+    text = (f"Do not open a dialog here: {reason}, then end your turn. A dialog would hold this turn open until "
+            "someone answers it at the terminal, and messages and job results could not get in meanwhile.")
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                             "permissionDecisionReason": text}}))
+
+
 def hook(args: argparse.Namespace) -> int:
-    """Hidden `reins _claude-hook --asking`, synchronous on PreToolUse of AskUserQuestion: note it, get out of the way."""
+    """Hidden `reins _claude-hook --asking`, synchronous on PreToolUse of a dialog tool.
+
+    Refuses the dialog where nobody could answer it (see ``refusal``); otherwise notes a question and gets out
+    of the way. Never fails the tool call on its own trouble.
+    """
     try:
         hook_input = json.load(sys.stdin)
     except ValueError:
         return 0
-    if isinstance(hook_input, Mapping):
-        record(layout.queue_dir(args).expanduser().absolute(), hook_input)
+    if not isinstance(hook_input, Mapping):
+        return 0
+    session = hook_input.get("session_id")
+    try:
+        queue = layout.queue_dir(args).expanduser().absolute()
+        reason = refusal(queue, session) if isinstance(session, str) else None
+    except (OSError, ValueError, RuntimeError, rules.Refused):
+        return 0
+    if reason and hook_input.get("tool_name") in DIALOG_TOOLS:
+        _deny(reason)
+        return 0
+    record(queue, hook_input)
     return 0
 
 
@@ -110,12 +164,13 @@ def _answered(data: Mapping[str, object]) -> bool:
 
 
 def _open(data: Mapping[str, object]) -> bool:
+    # Only an answer or a closed window ends a question: its record is written before Claude Code says it waits.
     from ..harness.claude import session as claude_session
     return not _answered(data) and claude_session.open_window(str(data["session"]), os.environ) is not None
 
 
 def waiting(queue: Path, session: str) -> Optional[dict[str, object]]:
-    """The question this session's open window waits on, or None. A record that is over is removed."""
+    """The question this session's open window asked and nobody answered yet, or None. One that is over is removed."""
     if not _SESSION.fullmatch(session):
         return None
     path = _path(queue, session)
@@ -137,51 +192,76 @@ def first_question(data: Mapping[str, object]) -> str:
     return str(questions[0]["question"]) if questions else "a question"
 
 
-def note(queue: Path, name: str) -> Optional[str]:
-    """What a sender is told when the Claude Code session called ``name`` is held by a choice dialog."""
+def _claude_session(queue: Path, name: str) -> Optional[str]:
     target = link.load_session(queue, name)
     if not target or target.get("harness") != "claude" or not isinstance(target.get("session"), str):
         return None
-    data = waiting(queue, str(target["session"]))
-    if data is None:
+    return str(target["session"])
+
+
+def note(queue: Path, name: str) -> Optional[str]:
+    """What a sender is told when the Claude Code session called ``name`` waits on a dialog."""
+    from ..harness.claude import session as claude_session
+    session = _claude_session(queue, name)
+    held = claude_session.waiting_for(session, os.environ) if session else None
+    if held is None:
         return None
-    return (f"{name} is waiting for an answer in its window ({first_question(data)!r}); this message reaches it "
-            "once someone answers there")
+    data = waiting(queue, str(session))
+    what = f"question {first_question(data)!r}" if data else held.what
+    return (f"{name} is waiting for an answer in its window ({what}); this message reaches it once someone "
+            "answers there")
 
 
-def _text(name: str, data: Mapping[str, object]) -> str:
-    lines = [f"{name} is waiting for your answer in its window. Until it is answered at the terminal, your messages "
-             "and its job results wait behind it.", ""]
-    for item in data.get("questions") or []:
+def _text(name: str, what: str, data: Optional[Mapping[str, object]]) -> str:
+    lines = [f"{name} is waiting for an answer in its window ({what}). Until it is answered at the terminal, your "
+             "messages and its job results wait behind it.", ""]
+    for item in (data or {}).get("questions") or []:
         lines.append(str(item["question"]))
         lines += [f"- {option}" for option in item.get("options") or []]
         lines.append("")
     return "\n".join(lines).strip()
 
 
+_looked = 0.0
+
+
 def step(queue: Path, now: Optional[float] = None) -> None:
-    """Tower hook: drop what is over, and tell the bridge bound to a session that has waited a while. Never raises."""
+    """Tower hook: tell each bridge whose session has waited a while on a dialog, once per dialog. Never raises."""
+    global _looked
+    moment = time.time() if now is None else now
+    if now is None:
+        if 0 <= moment - _looked < LOOK_EVERY:
+            return
+        _looked = moment
+    from ..harness.claude import session as claude_session
     directory = queue / DIRECTORY
     try:
-        paths = sorted(directory.glob("*.json"))
-    except OSError:
+        for path in directory.glob("*.json"):
+            waiting(queue, path.stem)  # drops a question that is over
+        bridges = link.bridges(queue)
+    except (OSError, ValueError, rules.Refused):
         return
-    if not paths:
-        return
-    moment = time.time() if now is None else now
-    for path in paths:
+    for bridge in bridges:
         try:
-            data = waiting(queue, path.stem)
-            if data is None or data.get("told") or moment - float(str(data.get("at"))) < TELL_AFTER:
+            name = str(bridge.get("to"))
+            session = _claude_session(queue, name) if bridge.get("chat") is not None else None
+            held = claude_session.waiting_for(session, os.environ) if session else None
+            if held is None or held.since is None or moment - held.since < TELL_AFTER:
                 continue
-            for bridge in link.bridges(queue):
-                target = link.load_session(queue, str(bridge.get("to")))
-                if not target or target.get("session") != data["session"] or bridge.get("chat") is None:
+            outbox = link.outbox(queue, str(bridge["name"]))  # refuses a bridge name that is not a name
+            told = directory / f"{bridge['name']}.told"
+            mark = f"{session} {held.since}"
+            try:
+                if told.read_bytes() == mark.encode("utf-8"):
                     continue
-                message_id = rules.new_message_id(moment)
-                wire = {"id": message_id, "text": _text(str(bridge["to"]), data), "attachments": [], "reply_to": None}
-                link.spool_write(link.outbox(queue, str(bridge["name"])), f"{message_id}.json",
-                                 json.dumps(wire, ensure_ascii=False).encode("utf-8"))
-            _write(path, dict(data, told=True))
+            except OSError:
+                pass
+            # Marked before it is sent: a marker that cannot be written must not resend it every look.
+            queue_store.private_directory(directory)
+            told.write_bytes(mark.encode("utf-8"))
+            message_id = rules.new_message_id(moment)
+            wire = {"id": message_id, "text": _text(name, held.what, waiting(queue, str(session))),
+                    "attachments": [], "reply_to": None}
+            link.spool_write(outbox, f"{message_id}.json", json.dumps(wire, ensure_ascii=False).encode("utf-8"))
         except (OSError, ValueError, KeyError, TypeError, rules.Refused):
             continue

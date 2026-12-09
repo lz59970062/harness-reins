@@ -25,7 +25,7 @@ from typing import Optional, Sequence
 from ...core import sessions
 from ...core.messages import Refused, validate_name
 from ...core.sessions import SessionView
-from ...engine import claude_background
+from ...engine import claude_background, team
 from ...harness.agy import session as agy_session
 from ...harness.agy import sessions as agy_sessions
 from ...harness.claude import agents as claude_agents
@@ -37,8 +37,8 @@ from ...harness.pi import sessions as pi_sessions
 from ...install import skills as skill_install
 from ...runtime import worker_command
 from ...store import layout, link, records
-from .backend import (BELOW, ActionResult, GoalRow, MessageRow, SessionRow, TaskRow, collaborator_notice,
-                      collaborator_prompt, free_name, short_id, suggested_name)
+from .backend import (AGENT_TITLES, BELOW, ActionResult, GoalRow, MessageRow, SessionRow, TaskRow,
+                      collaborator_notice, collaborator_prompt, free_name, short_id, solo_prompt, suggested_name)
 
 Run = Callable[..., "subprocess.CompletedProcess[str]"]
 
@@ -592,6 +592,7 @@ class LiveBackend:
         book = link.sessions(self.root)
         addresses = {str(record.get("session")): str(record["name"]) for record in book
                      if isinstance(record.get("name"), str)}
+        leads = {str(record.get("session")): team.coordinator(record) for record in book}
         self._name_panes(panes, live_views, addresses)
         choices = self._choices()
         latest: dict[str, float] = {}
@@ -623,7 +624,7 @@ class LiveBackend:
                            tasks_running=running.get(view.session, 0), callbacks_pending=pending.get(view.session, 0),
                            goal=goals.get(view.session), started_at=view.started_at,
                            address=addresses.get(view.session), pinned=view.session in choices["pinned"],
-                           archived=archived(view))
+                           archived=archived(view), coordinator=leads.get(view.session))
                 for view in views.values()]
 
     def _choices_path(self) -> Path:
@@ -984,32 +985,78 @@ class LiveBackend:
                 return ActionResult(False, f"could not name {title}: {named.message}")
             taken.add(partner)
         mate = free_name(partner, taken, keep=f"-{agent}")
+        return self._launch(agent, directory, mate, task, (partner, view.agent, view.cwd), direction)
+
+    def start_named(self, name: str, agent: str, cwd: str, task: str,
+                    coordinator: Optional[str] = None) -> ActionResult:
+        """`reins session start`: a session named ``name`` on ``task``.
+
+        With a ``coordinator`` (a named session here) it is that session's collaborator, in a team; without one it
+        works on its own task for the user.
+
+        A Claude session starts in the background and needs no pane: the panel lists it, and Enter opens it.
+        The others run in a pane, so they need the Reins screen (``zellij``).
+        """
+        directory = os.path.abspath(os.path.expanduser(cwd))
+        if not os.path.isdir(directory):
+            return ActionResult(False, f"no directory {cwd}")
+        if agent not in NEW_AGENTS:
+            return ActionResult(False, DSH_NO_WINDOW if agent == "dsh" else f"Reins cannot start {agent} sessions")
+        try:
+            validate_name(name)
+            if link.load_session(self.root, name) is not None:
+                return ActionResult(False, f"@{name} already names another session; choose another name")
+            other = link.load_session(self.root, coordinator) if coordinator else None
+        except Refused as exc:
+            return ActionResult(False, str(exc))
+        if coordinator and other is None:
+            return ActionResult(False, f"no session here is called @{coordinator}; `reins session list` shows the names")
+        partner = (coordinator, str(other.get("harness")), other.get("cwd")) if coordinator and other else None
+        return self._launch(agent, directory, name, task, partner, BELOW)
+
+    def _launch(self, agent: str, directory: str, mate: str, task: str,
+                partner: Optional[tuple[str, str, Optional[str]]], direction: str) -> ActionResult:
+        """Start ``mate`` on its brief. With a coordinator ``partner`` (name, harness, cwd) it is its collaborator,
+        and the coordinator is told; without one it is a session on its own task."""
         # The agents run `reins send` with their own environment: name the queue unless it is the default one.
         queue = None if self.root == (Path.home() / ".reins" / "queue").absolute() else str(self.root)
-        prompt = collaborator_prompt(mate, partner, view.agent, view.cwd, task, queue)
+        if partner is None:
+            prompt, title = solo_prompt(mate, directory, task, queue), f"@{mate}"
+        else:
+            prompt = collaborator_prompt(mate, partner[0], partner[1], partner[2], task, queue)
+            title = f"with @{partner[0]}"
         try:
-            started = self._start_mate(agent, directory, mate, f"with @{partner}", prompt, direction)
+            started = self._start_mate(agent, directory, mate, title, prompt, direction)
         except (claude_background.BackgroundError, RuntimeError, OSError, ValueError) as exc:
             return ActionResult(False, str(exc))
-        if not started.ok:
+        if not started.ok or partner is None:
             return started
-        told = self._reins("send", partner, "--message", collaborator_notice(mate, agent, directory, task, queue),
-                           "--wake", "never")
-        if not told.ok:
-            return ActionResult(False, f"started @{mate}, but could not tell @{partner}: {told.message}")
-        if view.agent in ("dsh", "agy"):
+        name, partner_agent, _cwd = partner
+        # A session started from a named one joins its team: recorded as `reins team assign` records it, and both
+        # are told the same way.
+        try:
+            told = team.assign(self.root, mate, name, detail=collaborator_notice(mate, agent, directory, task))
+        except (Refused, OSError) as exc:
+            return ActionResult(False, f"started @{mate}, but could not make @{name} its coordinator: {exc}")
+        if "could not tell" in told:
+            return ActionResult(False, f"started @{mate}; {told}")
+        if partner_agent in ("dsh", "agy"):
             # The notice starts nothing: these sessions read messages while their `reins wait` runs.
-            return ActionResult(True, f"started @{mate}; @{partner} reads how to reach it while its `reins wait` runs")
-        return ActionResult(True, f"started @{mate} to work with @{partner}, and told @{partner} how to reach it")
+            return ActionResult(True, f"started @{mate}; @{name} reads how to reach it while its `reins wait` runs")
+        where = " in the background (`reins tui` lists it)" if self.zellij is None else ""
+        return ActionResult(True, f"started @{mate}{where} to work for @{name}, and told @{name} how to reach it")
 
     def _register(self, name: str, agent: str, session: str, cwd: str) -> ActionResult:
         return self._reins("session", "register", name, "--agent", agent, "--session", session, "--cwd", cwd)
 
     def _start_mate(self, agent: str, directory: str, mate: str, title: str, prompt: str,
                     direction: str) -> ActionResult:
-        """Start the collaborator on ``prompt``, name it ``mate`` and open its pane, titled ``title``."""
-        if self.zellij is None:
-            return ActionResult(False, "not inside the Reins Zellij session")
+        """Start the collaborator on ``prompt``, name it ``mate`` and open its pane, titled ``title``.
+
+        Without the Reins screen a Claude session starts in the background with no pane; the others need it."""
+        if self.zellij is None and agent != "claude":
+            return ActionResult(False, f"{AGENT_TITLES.get(agent, agent)} runs in a pane of the Reins screen, which "
+                                       "is not running; start it with `reins tui` first")
         if agent == "pi":
             session = pi_channel.create_session(directory)
             named = self._register(mate, "pi", session, directory)
@@ -1031,10 +1078,12 @@ class LiveBackend:
         full = self._claude_full_id(handle, before)
         if full is None:
             return ActionResult(False, f"Claude started {handle}, but `claude agents` does not list it; "
-                                       f"name it @{mate} from its menu so its partner can reach it")
+                                       f"name it @{mate} from its menu (and assign it to its coordinator, if it has one)")
         named = self._register(mate, "claude", full, directory)
         if not named.ok:
             return ActionResult(False, f"could not name the new Claude session {mate}: {named.message}")
+        if self.zellij is None:
+            return ActionResult(True, f"started @{mate} in the background ({handle}); `reins tui` lists it")
         return self._attach(title, handle, direction, address=mate)
 
     def _start_codex_mate(self, directory: str, mate: str, prompt: str, direction: str) -> ActionResult:
@@ -1066,7 +1115,7 @@ class LiveBackend:
         thread = self._wait_for(listed, CODEX_LIST_SECONDS)
         if thread is None:
             return ActionResult(False, f"Codex has not listed the new thread yet; when it shows up, name it @{mate} "
-                                       "from its menu so its partner can reach it")
+                                       "from its menu (and assign it to its coordinator, if it has one)")
         named = self._register(mate, "codex", thread, directory)
         if not named.ok:
             return ActionResult(False, f"could not name the new Codex thread {mate}: {named.message}")
@@ -1091,8 +1140,7 @@ class LiveBackend:
     def _start_agy_mate(self, directory: str, mate: str, title: str, prompt: str, direction: str) -> ActionResult:
         """A collaborator in agy, started on its brief, so agy creates its conversation at once; it is found
         as the one new conversation in this directory held open by a process, then named ``mate``."""
-        if self.zellij is None:
-            return ActionResult(False, "not inside the Reins Zellij session")
+        assert self.zellij is not None  # _start_mate checked
         if agy_session.discover_executable(self.environment) is None:
             return ActionResult(False, "Antigravity (agy) was not found on PATH (or set REINS_AGY_BIN)")
         before = agy_sessions.conversation_ids(self.environment)
@@ -1102,7 +1150,7 @@ class LiveBackend:
                                       AGY_LIST_SECONDS)
         if conversation is None:
             return ActionResult(False, f"Antigravity has not shown the new conversation yet; when it does, name it "
-                                       f"@{mate} from its menu so its partner can reach it")
+                                       f"@{mate} from its menu (and assign it to its coordinator, if it has one)")
         named = self._register(mate, "agy", conversation, directory)
         if not named.ok:
             return ActionResult(False, f"could not name the new Antigravity conversation {mate}: {named.message}")
@@ -1233,6 +1281,18 @@ class LiveBackend:
                 return ActionResult(False, f"{name} already names another session; choose another name")
             arguments.append("--replace")
         return self._reins(*arguments)
+
+    def assign_session(self, name: str, coordinator: str) -> ActionResult:
+        try:
+            return ActionResult(True, team.assign(self.root, name, coordinator))
+        except (Refused, OSError) as exc:
+            return ActionResult(False, str(exc))
+
+    def release_session(self, name: str) -> ActionResult:
+        try:
+            return ActionResult(True, team.release(self.root, name))
+        except (Refused, OSError) as exc:
+            return ActionResult(False, str(exc))
 
     def leave(self, end: bool) -> ActionResult:
         if self.zellij is None:

@@ -22,7 +22,7 @@ PEER_SCHEMA = "reins.peer/1"
 PROTOCOLS = (1,)
 FEATURES = ("message", "receipt", "names")
 FILE_LIMIT = 1024 * 1024  # bytes, for one file in a mailbox
-KINDS = ("message", "receipt", "names", "bye", "welcome")
+KINDS = ("message", "receipt", "names", "bye", "welcome", "team", "team_answer")
 HELLO_KINDS = ("hello", "welcome", "accept")
 WAKE_MODES = ("never", "resume")
 CODE_PREFIX = "reins-pair"
@@ -35,7 +35,8 @@ _NODE_ID = re.compile(r"n-[0-9a-f]{16}")
 _KEY = re.compile(r"[0-9a-f]{64}")
 _BOX = re.compile(r"to-n-[0-9a-f]{16}")
 # m-<message id>, r-<message id>-<state>-<ms>, n-<ms>, b-<ms>, w-<ms>; the receiver checks it again after reading.
-_FILE_NAME = re.compile(r"(?:m-[0-9a-f]{16}|r-m-[0-9a-f]{16}-[a-z]{1,16}-[0-9]{1,16}|[nbw]-[0-9]{1,16})\.json")
+# t-: a `reins team` request, and its answer (engine/team.py)
+_FILE_NAME = re.compile(r"(?:m-[0-9a-f]{16}|r-m-[0-9a-f]{16}-[a-z]{1,16}-[0-9]{1,16}|[nbw]-[0-9]{1,16}|t-[0-9a-f]{16}(?:-answer)?)\.json")
 
 # A receipt may only move a sent message forward. Same-rank states replace each other by the receiver's time.
 RANK = {"queued": 0, "forwarded": 1, "published": 2, "failed": 2, "unknown": 2,

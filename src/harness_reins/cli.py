@@ -486,9 +486,46 @@ def main() -> int:
     session_list = session_actions.add_parser("list", help="Named sessions, and how a message reaches each one now")
     session_list.add_argument("--json", action="store_true", help="Print JSON")
     session_list.add_argument("--queue-dir", help="Wakeup queue directory")
+    session_start = session_actions.add_parser(
+        "start", help="Start a named session on a task: on its own, or as a collaborator in a team",
+        description="Start a session under a name, so the Reins screen lists it at that address. Run from a named "
+                    "session, that session becomes its coordinator (as with `reins team assign`): its messages are "
+                    "marked as the coordinator's and speak for the user, and the new session reports back to it. "
+                    "From a plain shell it works on its own task for the user, unless --with names a coordinator. "
+                    "Claude Code starts in the background; Codex, Pi and Antigravity run in a pane of the Reins "
+                    "screen, so `reins tui` must be running.")
+    session_start.add_argument("name", help="Its address: lowercase letters, digits, '-' or '_', up to 32 characters")
+    session_start.add_argument("--agent", required=True, choices=("claude", "codex", "pi", "agy"),
+                               help="Harness to start it in")
+    session_start.add_argument("--cwd", help="Directory to start it in (default: here)")
+    session_start.add_argument("--with", dest="partner", metavar="NAME",
+                               help="Its coordinator, a named session here, from a plain shell (inside a session "
+                                    "it is always that session, if it has a name); NAME is told how to reach it")
+    session_task = session_start.add_mutually_exclusive_group()
+    session_task.add_argument("--task", help="Its first task (default: none; it waits for a message)")
+    session_task.add_argument("--task-file", help="Read the first task from this file, or - for stdin")
+    session_start.add_argument("--queue-dir", help="Wakeup queue directory")
     session_unregister = session_actions.add_parser("unregister", help="Remove a name")
     session_unregister.add_argument("name")
     session_unregister.add_argument("--queue-dir", help="Wakeup queue directory")
+
+    team_parser = sub.add_parser(
+        "team", help="Who coordinates whom: only you assign that, never an agent",
+        description="A session's coordinator speaks for you: its messages reach the session marked as such, and the "
+                    "session reports to it and opens no dialogs. Only you change that; these commands refuse to run "
+                    "inside an agent session. Each change is announced to the sessions it concerns.")
+    team_actions = team_parser.add_subparsers(dest="team_action", required=True)
+    team_assign = team_actions.add_parser("assign", help="Make TO the coordinator of a session")
+    team_assign.add_argument("name", help="The session to assign: NAME here, or NAME@MACHINE on a paired machine "
+                                          "(the change is made there, and must be confirmed within a minute)")
+    team_assign.add_argument("--to", required=True, metavar="TO",
+                             help="Its coordinator: a session here, or NAME@MACHINE on a paired machine")
+    team_assign.add_argument("--queue-dir", help="Wakeup queue directory")
+    team_release = team_actions.add_parser("release", help="Take a session out of its team")
+    team_release.add_argument("name", help="NAME here, or NAME@MACHINE on a paired machine")
+    team_release.add_argument("--queue-dir", help="Wakeup queue directory")
+    team_show = team_actions.add_parser("show", help="Who coordinates whom on this machine")
+    team_show.add_argument("--queue-dir", help="Wakeup queue directory")
 
     def add_message_flags(message_parser: argparse.ArgumentParser) -> None:
         message_parser.add_argument("--message", "-m", help="The message text")
@@ -669,10 +706,14 @@ def main() -> int:
     if args.mode in ("link", "_link-box", "_link-sync"):
         from .commands import link as link_commands
         return link_commands.dispatch(args)
-    if args.mode in ("session", "send", "reply", "inbox", "message"):
+    if args.mode in ("session", "send", "reply", "inbox", "message", "team"):
         from .commands import messages as message_commands
+        if args.mode == "team":
+            return {"assign": message_commands.team_assign, "release": message_commands.team_release,
+                    "show": message_commands.team_show}[args.team_action](args)
         if args.mode == "session":
             return {"register": message_commands.session_register, "list": message_commands.session_list,
+                    "start": message_commands.session_start,
                     "unregister": message_commands.session_unregister}[args.session_action](args)
         if args.mode == "message":
             return {"show": message_commands.message_show, "alerts": message_commands.message_alerts}[args.message_action](args)

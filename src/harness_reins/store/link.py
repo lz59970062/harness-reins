@@ -297,6 +297,17 @@ def save_names(queue: Path, alias: str, record: dict[str, object]) -> None:
     _save(names_path(queue, alias), record)
 
 
+def team_answer_path(queue: Path, request: str) -> Path:
+    """Where another machine's answer to a `reins team` request waits for the command that asked."""
+    if not re.fullmatch(r"t-[0-9a-f]{16}", request):
+        raise messages.Refused("invalid_record", f"{request!r} is not a team request id")
+    return _directory(queue, "team") / f"{request}.json"
+
+
+def save_team_answer(queue: Path, request: str, record: dict[str, object]) -> None:
+    _save(team_answer_path(queue, request), record)
+
+
 def status_path(queue: Path, alias: str) -> Path:
     return _directory(queue, "status") / f"{messages.validate_name(alias)}.json"
 

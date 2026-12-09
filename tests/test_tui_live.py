@@ -380,10 +380,26 @@ class CollaboratorTests(LiveCase):
 
         def run(argv, **kwargs):
             self.ran.append(argv)
+            words = list(argv)
+            if "register" in words:  # as `reins session register` would: the team is recorded in-process
+                at = words.index("register")
+                option = lambda flag: words[words.index(flag) + 1] if flag in words else None
+                write(self.root.parent / "link" / "sessions" / f"{words[at + 1]}.json",
+                      {"schema": "reins.session/v1", "name": words[at + 1], "harness": option("--agent"),
+                       "session": option("--session"), "cwd": option("--cwd"), "route": {}})
             return subprocess.CompletedProcess(argv, 0, stdout="ok\n", stderr="")
         self.backend.run = run
         self.views = [SessionView(agent="claude", session=SESSION, state=sessions.RUNNING, handle=SESSION[:8],
                                   name="Motion plots!", cwd="/w")]
+
+    def notices(self):
+        """The messages Reins sent in-process, by recipient: subject and body."""
+        from harness_reins.store import link
+        return {message["to"]["name"]: (message["subject"], message["body"]) for message in link.all_messages(self.root)}
+
+    def coordinator(self, name):
+        from harness_reins.store import link
+        return (link.load_session(self.root, name) or {}).get("coordinator")
 
     def start(self, *args, **kwargs):
         self.views.append(SessionView(agent="claude", session=OTHER, state=sessions.RUNNING, handle=OTHER[:8],
@@ -399,15 +415,21 @@ class CollaboratorTests(LiveCase):
         self.assertIn("You are @motion-plots-claude", prompt)
         self.assertIn("reins send motion-plots", prompt)
         self.assertIn("Your first task: check the plots", prompt)
+        self.assertIn("Reins records @motion-plots as your coordinator", prompt)
+        self.assertIn("never open a dialog", prompt)
         # Not the default queue: the agents are told which one, or their `reins send` would not find the names.
         self.assertIn(f"reins send motion-plots --queue-dir {shlex.quote(str(self.root))} -m", prompt)
-        [partner, mate, notice] = self.reins_calls()
+        [partner, mate] = self.reins_calls()
         self.assertEqual(partner[:3], ["session", "register", "motion-plots"])
         self.assertIn(SESSION, partner)
         self.assertEqual(mate, ["session", "register", "motion-plots-claude", "--agent", "claude", "--session", OTHER,
                                 "--cwd", str(self.home)])
-        self.assertEqual((notice[:2], notice[-2:]), (["send", "motion-plots"], ["--wake", "never"]))
-        self.assertIn("reins send motion-plots-claude", notice[3])
+        # Started from a session, it joins that session's team, recorded as `reins team assign` records it.
+        self.assertEqual(self.coordinator("motion-plots-claude"), "motion-plots")
+        told = self.notices()
+        self.assertIn("reins send motion-plots-claude", told["motion-plots"][1])
+        self.assertIn("Its first task: check the plots", told["motion-plots"][1])
+        self.assertIn("assigned you to @motion-plots", told["motion-plots-claude"][1])
         argv, name, direction, _close = self.zellij.opened[-1]
         self.assertEqual((bare(argv), direction), ([CLAUDE, "attach", OTHER[:8]], "right"))
         self.assertIn("motion-plots-claude", name)
@@ -421,9 +443,9 @@ class CollaboratorTests(LiveCase):
         with mock.patch.object(claude_background, "start", side_effect=self.start):
             result = self.backend.start_collaborator(SESSION, "claude", str(self.home))
         self.assertTrue(result.ok, result.message)
-        [mate, notice] = self.reins_calls()
+        [mate] = self.reins_calls()
         self.assertEqual(mate[:3], ["session", "register", "lab-claude-2"])
-        self.assertIn("It has no task yet", notice[3])
+        self.assertIn("It has no task yet", self.notices()["lab"][1])
 
     def test_names_keep_their_harness_and_stay_within_the_limit(self) -> None:
         from harness_reins.commands.tui import backend
@@ -432,9 +454,72 @@ class CollaboratorTests(LiveCase):
         self.assertEqual(backend.free_name(long, {"a" * 25 + "-claude"}, keep="-claude"), "a" * 23 + "-claude-2")
         self.assertEqual(backend.free_name("lab", {"lab"}), "lab-2")
         self.assertNotIn("--queue-dir", backend.collaborator_prompt("m", "p", "claude", "/w", ""))
-        self.assertIn("--queue-dir '/a b'", backend.collaborator_notice("m", "codex", "/w", "", "/a b"))
-        self.assertIn("Keep @p informed", backend.collaborator_prompt("m", "p", "claude", "/w", ""))
-        self.assertIn("reins reply", backend.collaborator_notice("m", "codex", "/w", ""))
+        self.assertIn("--queue-dir '/a b'", backend.collaborator_prompt("m", "p", "claude", "/w", "", "/a b"))
+        self.assertIn("Report to @p, never over its head", backend.collaborator_prompt("m", "p", "claude", "/w", ""))
+        self.assertIn("new Codex session in /w", backend.collaborator_notice("m", "codex", "/w", ""))
+
+    def test_a_named_session_starts_in_the_background_without_the_screen(self) -> None:
+        self.backend.zellij = None
+        opened = len(self.zellij.opened)
+        sessions_dir = self.root.parent / "link" / "sessions"
+        write(sessions_dir / "lead.json", {"schema": "reins.session/v1", "name": "lead", "harness": "claude",
+                                           "session": SESSION, "cwd": "/w", "route": {}})
+        with mock.patch.object(claude_background, "start", side_effect=self.start) as start:
+            result = self.backend.start_named("helper", "claude", str(self.home), "sort the data", "lead")
+        self.assertTrue(result.ok, result.message)
+        self.assertIn("in the background", result.message)
+        prompt = start.call_args.kwargs["prompt"]
+        self.assertIn("You are @helper", prompt)
+        self.assertIn("Your first task: sort the data", prompt)
+        self.assertIn("Reins records @lead as your coordinator", prompt)
+        [mate] = self.reins_calls()
+        self.assertEqual(mate, ["session", "register", "helper", "--agent", "claude", "--session", OTHER,
+                                "--cwd", str(self.home)])
+        self.assertEqual(self.coordinator("helper"), "lead")
+        self.assertIn("you coordinate it", self.notices()["lead"][1])
+        self.assertEqual(len(self.zellij.opened), opened)
+
+    def test_a_session_on_its_own_task_has_no_role_and_tells_nobody(self) -> None:
+        self.backend.zellij = None
+        with mock.patch.object(claude_background, "start", side_effect=self.start) as start:
+            result = self.backend.start_named("solo", "claude", str(self.home), "sort the data")
+        self.assertTrue(result.ok, result.message)
+        prompt = start.call_args.kwargs["prompt"]
+        self.assertIn("You are @solo", prompt)
+        self.assertIn("work on your own task for your user", prompt)
+        self.assertNotIn("collaborator", prompt)
+        self.assertEqual(self.reins_calls(), [["session", "register", "solo", "--agent", "claude", "--session", OTHER,
+                                               "--cwd", str(self.home)]])
+        self.assertIsNone(self.coordinator("solo"))
+        self.assertEqual(self.notices(), {})
+
+    def test_a_named_session_with_a_partner_tells_it(self) -> None:
+        sessions_dir = self.root.parent / "link" / "sessions"
+        write(sessions_dir / "lab.json", {"schema": "reins.session/v1", "name": "lab", "harness": "codex",
+                                          "session": SESSION, "cwd": "/w", "route": {}})
+        with mock.patch.object(claude_background, "start", side_effect=self.start) as start:
+            result = self.backend.start_named("helper", "claude", str(self.home), "", "lab")
+        self.assertTrue(result.ok, result.message)
+        self.assertIn("for @lab, a Codex session in /w that coordinates", start.call_args.kwargs["prompt"])
+        [mate] = self.reins_calls()
+        self.assertEqual(mate[:3], ["session", "register", "helper"])
+        self.assertEqual(self.coordinator("helper"), "lab")
+        self.assertEqual(set(self.notices()), {"lab", "helper"})
+
+    def test_a_named_session_is_refused_before_anything_starts(self) -> None:
+        sessions_dir = self.root.parent / "link" / "sessions"
+        write(sessions_dir / "lab.json", {"schema": "reins.session/v1", "name": "lab", "harness": "claude",
+                                          "session": SESSION, "cwd": "/w", "route": {}})
+        with mock.patch.object(claude_background, "start") as start:
+            self.assertIn("already names", self.backend.start_named("lab", "claude", str(self.home), "", "lab").message)
+            self.assertIn("no session here is called @nobody",
+                          self.backend.start_named("helper", "claude", str(self.home), "", "nobody").message)
+            self.assertIn("not a usable session name",
+                          self.backend.start_named("Bad", "claude", str(self.home), "", "lab").message)
+            self.backend.zellij = None
+            self.assertIn("reins tui", self.backend.start_named("helper", "pi", str(self.home), "", "lab").message)
+        start.assert_not_called()
+        self.assertEqual(self.ran, [])
 
     def test_a_refused_start_tells_nobody(self) -> None:
         self.assertIn("no directory", self.backend.start_collaborator(SESSION, "claude", str(self.home / "x")).message)

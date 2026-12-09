@@ -2,11 +2,26 @@
 
 ## Unreleased
 
-- A choice dialog no longer leaves you guessing why nothing arrives. While a Claude Code session waits on one
-  (AskUserQuestion), its turn does not end and nothing Reins delivers gets in; Reins now notes the question, tells
-  whoever sends that session a message, and after a minute forwards the question to the Telegram bridge bound to it.
-  The Claude skill also asks sessions to put such questions in plain text at the end of a reply instead. Run
-  `reins setup` to install the small hook this needs.
+- A session waiting on a dialog no longer leaves you guessing why nothing arrives. While a Claude Code session waits
+  on a permission prompt, a question or any other dialog, its turn does not end and nothing Reins delivers gets in;
+  with its TUI pane closed (Alt+x) nobody saw it, and the backlog only poured in once the pane was reopened and the
+  dialog answered. The TUI now marks such a session "needs you", `reins send` says the message is held there, and
+  after a minute the Telegram bridge bound to the session is told, with the question and its options for a choice
+  dialog. Run `reins setup` to install the small hook that records the questions.
+- Teams are now yours to set, and Reins records them. `reins team assign helper --to lead` makes `lead` the
+  coordinator of `helper`, even across paired machines (`helper@gpu1`); `reins team release` and `reins team show`
+  undo and list it. The Reins screen's session menu and your paired Telegram chat (`/assign`, `/release`, `/team`)
+  do the same; agents cannot. Reins marks a message as the coordinator's when it is delivered, so a collaborator
+  trusts only its direct coordinator, not whoever its first prompt named. Teams can nest, loops on one machine are
+  refused, a lead with members cannot be renamed away, and every change is announced to the sessions it concerns.
+- `reins session start NAME --agent claude|codex|pi|agy --task TEXT` starts a named session on a task; it shows in
+  the TUI at that address. Run in a named session, that session becomes its coordinator, as with the TUI's "Start a
+  collaborator". From a plain shell it works on its own task for you. Claude Code starts in the background; the
+  others run in a pane of the Reins screen, so `reins tui` must be running.
+- A session no longer opens a dialog where nobody can answer it. Reins refuses choice dialogs and plan mode for a
+  Claude Code session that has a coordinator (it asks the coordinator) and for any Claude Code session your user
+  reaches through a Telegram bridge (it asks there with `reins send me@BRIDGE`); a session with no coordinator may
+  still open one at the terminal. Every skill carries the rule for all harnesses.
 
 ## 0.15.4 — 2026-12-06
 

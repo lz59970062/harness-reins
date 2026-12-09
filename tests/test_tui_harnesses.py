@@ -265,6 +265,13 @@ class HarnessBackendTests(LiveCase):
 
         def run(argv, **kwargs):
             self.ran.append(list(argv))
+            words = list(argv)
+            if "register" in words:  # as `reins session register` would: the team is recorded in-process
+                from harness_reins.store import link
+                option = lambda flag: words[words.index(flag) + 1] if flag in words else None
+                link.save_session(self.root, {"schema": "reins.session/v1", "name": words[words.index("register") + 1],
+                                              "harness": option("--agent"), "session": option("--session"),
+                                              "cwd": option("--cwd"), "route": {}})
             return subprocess.CompletedProcess(argv, 0, stdout="ok\n", stderr="")
         self.backend.run = run
         self.backend.sleep = lambda seconds: setattr(self, "now", self.now + seconds)
@@ -291,11 +298,13 @@ class HarnessBackendTests(LiveCase):
         self.assertIn("Your first task: review it", bare(argv)[-1])
         self.assertEqual(name, "codex new plots-codex")
         self.assertEqual(self.registered()[-1][:6], ["plots-codex", "--agent", "codex", "--session", THREAD, "--cwd"])
-        self.assertTrue(any("send" in argv and "plots" in argv for argv in self.ran))
+        from harness_reins.store import link
+        self.assertEqual(link.load_session(self.root, "plots-codex")["coordinator"], "plots")
+        self.assertIn("plots", {message["to"]["name"] for message in link.all_messages(self.root)})
 
     def test_only_the_thread_started_on_the_collaborators_own_brief_is_named(self) -> None:
         workdir = self.collaborate_setup()
-        brief = "You are @plots-codex, a session started from the Reins screen"
+        brief = "You are @plots-codex, a session started through Reins"
         # Same directory and just as recent, but another conversation; and an earlier thread on the same brief
         # (its name freed and reused) from within the time tolerance.
         self.codex.threads = [thread(THREAD, "idle", cwd=str(workdir), createdAt=self.now - 2, preview="other"),

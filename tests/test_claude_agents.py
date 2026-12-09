@@ -236,6 +236,21 @@ class LiveProcessRecordTests(unittest.TestCase):
         # The window helpers still leave headless resumes out.
         self.assertEqual({record["sessionId"] for record in agents.claude_session.open_windows(self.environment)}, {S1})
 
+    def test_a_window_waiting_on_a_dialog(self) -> None:
+        waiting_for = agents.claude_session.waiting_for
+        self.write("idle", pid=os.getpid(), sessionId=S1, entrypoint="cli", status="idle")
+        self.assertIsNone(waiting_for(S1, self.environment))
+        self.write("idle", pid=os.getpid(), sessionId=S1, entrypoint="cli", kind="bg", status="waiting",
+                   waitingFor="input needed", statusUpdatedAt=1796733595869)
+        self.assertEqual(waiting_for(S1, self.environment), ("input needed", 1796733595.869))
+        view = agents.record_view(json.loads((self.records / "idle.json").read_text()))
+        self.assertEqual(view.activity, sessions.BLOCKED)
+        # A headless resume has no one to answer, and a gone process waits on nothing.
+        self.write("headless", pid=os.getpid(), sessionId=S2, entrypoint="sdk-cli", status="waiting")
+        self.write("dead", pid=2 ** 22 + 1, sessionId=S3, entrypoint="cli", status="waiting")
+        self.assertIsNone(waiting_for(S2, self.environment))
+        self.assertIsNone(waiting_for(S3, self.environment))
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "process start times come from /proc")
     def test_a_reused_pid_is_not_the_recorded_process(self) -> None:
         self.write("reused", pid=os.getpid(), sessionId=S1, entrypoint="cli", procStart="1")

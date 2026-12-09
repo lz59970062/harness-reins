@@ -268,6 +268,13 @@ class AgyPanelTests(LiveCase):
 
         def run(argv, **kwargs):
             self.ran.append(list(argv))
+            words = list(argv)
+            if "register" in words:  # as `reins session register` would: the team is recorded in-process
+                from harness_reins.store import link
+                option = lambda flag: words[words.index(flag) + 1] if flag in words else None
+                link.save_session(self.root, {"schema": "reins.session/v1", "name": words[words.index("register") + 1],
+                                              "harness": option("--agent"), "session": option("--session"),
+                                              "cwd": option("--cwd"), "route": {}})
             return __import__("subprocess").CompletedProcess(argv, 0, stdout="ok\n", stderr="")
         self.backend = live.LiveBackend(
             queue_root=self.root, zellij=self.zellij, now=lambda: self.now, codex_writers=dict, run=run,
@@ -377,6 +384,8 @@ class AgyPanelTests(LiveCase):
         self.assertIn("Your first task: review it", bare(argv)[2])
         register = [argv[argv.index("register") + 1:] for argv in self.ran if "register" in argv]
         self.assertIn(CONVERSATION, register[-1])
+        from harness_reins.store import link
+        self.assertEqual(link.load_session(self.root, register[-1][0])["coordinator"], register[0][0])
 
 
 class AgyDeliveryGuardTests(unittest.TestCase):

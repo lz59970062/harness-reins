@@ -69,6 +69,10 @@ reins agent --help
 | `reins session register <名字>` | 给当前会话起名 |
 | `reins install-claude-hook [--remove]` | 添加或移除 Claude Code 钩子，消息和任务结果直接进开着的窗口 |
 | `reins session list` | 查看有哪些会话，以及消息现在怎么到达 |
+| `reins session start <名字> --agent <claude\|codex\|pi\|agy> [--task <任务>] [--with <协调者>]` | 拉起一个有名字的会话；从有名字的会话里运行时，它的协调者就是发起的会话；从普通终端运行时单独为你干活，除非 `--with` 指定了协调者（在会话里 `--with` 只能是发起者自己）；TUI 里按这个地址列出；Claude Code 在后台启动，其他三种在 Reins 界面的窗格里，需要 `reins tui` 开着 |
+| `reins team assign <名字>[@机器] --to <协调者>[@机器]` | 把 `协调者` 设为 `名字` 的协调者：它发来的消息会标明来自协调者，代表你。配对机器上的会话在那台机器上修改，须在一分钟内确认。在 agent 会话里运行会被拒绝；双方都会收到通知 |
+| `reins team release <名字>[@机器]` | 让 `名字` 退出团队，重新直接为你工作 |
+| `reins team show` | 本机谁由谁协调 |
 | `reins session unregister <名字>` | 删除名字 |
 | `reins send <名字> --subject <主题> -m <正文>` | 发消息，开始新对话 |
 | `reins reply <消息ID> -m <正文>` | 回复，同时确认收到 |

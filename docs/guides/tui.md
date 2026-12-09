@@ -62,11 +62,12 @@ SSH 断开后布局保留。重新连上，再运行一次 `reins tui`，所有�
 | Start a collaborator... | 开一个新会话跟它一起干活（见下） |
 | Pin to the top / Unpin | 置顶。只影响 Reins 面板，不改 Claude 自己的列表 |
 | Copy address / Name it... / Rename address... | 复制、登记或修改它在 Reins 通讯录里的地址（见下） |
+| Assign to a coordinator... / Release from @lead | 把它编进另一个会话带领的团队，或解除（即 `reins team`，见消息指南） |
 | Copy Claude session id / Codex thread id / Pi session file | 复制 Harness 自己认的 ID：`claude --resume`、`codex resume`、`pi --session` 用的那个 |
 | Stop... | 停止会话（会先确认），同 `s` |
 | Archive / Stop and archive... / Unarchive | 归档：从列表里收起；还在运行的会先停止（会先确认）。对话保留。它再运行、派出新任务或有回调待处理时，会自动回到列表；按 `a` 能看到已归档的会话 |
 
-**开协作会话**：选 Start a collaborator...，依次选用哪个 Harness（只装了一个就不问）、目录（默认是原会话的目录，回车即可）和第一项任务（可以留空）。剩下的 Reins 一次做完：两边没有 Reins 地址的自动起一个（原会话按标题起名，新会话叫 `<原地址>-<harness>`，重名自动加 `-2`），新会话一开始就知道搭档是谁、怎么用 `reins send` 找它，原会话收到一条消息，告诉它新搭档的地址和任务，新会话的窗格开在旁边。通知原会话不会唤醒已关闭的会话，它下次打开时会读到。新的 Codex 会话要等 Codex 列出它的线程才能登记地址，最多等 30 秒。DeepSeek Harness 会话可以当原会话（它在 `reins wait` 运行时才会读到通知），但不能被开成协作者。
+**开协作会话**：选 Start a collaborator...，依次选用哪个 Harness（只装了一个就不问）、目录（默认是原会话的目录，回车即可）和第一项任务（可以留空）。剩下的 Reins 一次做完：两边没有 Reins 地址的自动起一个（原会话按标题起名，新会话叫 `<原地址>-<harness>`，重名自动加 `-2`），新会话一开始就以原会话为协调者，知道怎么用 `reins send` 找它，原会话收到一条消息，告诉它新搭档的地址和任务，新会话的窗格开在旁边。通知原会话不会唤醒已关闭的会话，它下次打开时会读到。新的 Codex 会话要等 Codex 列出它的线程才能登记地址，最多等 30 秒。DeepSeek Harness 会话可以当原会话（它在 `reins wait` 运行时才会读到通知），但不能被开成协作者。
 
 置顶和归档只记在 Reins 自己的文件里（`~/.reins/tui/sessions.json`），不会删除任何对话。Claude Code 外部改不了会话标题，也没有删除单个对话的命令，所以菜单里没有这两项；标题可以在会话里用 `/rename` 改。菜单只列出会话所在 Harness 支持的操作：停止只对 Claude Code，分叉对 Claude Code 和 Codex，DeepSeek Harness 会话没有“打开”。
 
@@ -106,6 +107,8 @@ SSH 断开后布局保留。重新连上，再运行一次 `reins tui`，所有�
 | `Alt+q` | 先问一句，默认选中“暂时离开”（Detach）；选 Quit 才结束整个界面 | 结束时 Claude Code 和 Codex 照常在后台运行；界面里的 Pi 会话和你开的终端随之结束 |
 
 在面板里按 `Ctrl+Q` 也能离开：可以选暂时离开（同 `Alt+d`），或结束整个界面（同 `Alt+q`）。
+
+Claude Code 会话如果停在权限确认、提问或别的对话框上，关掉窗格后它仍然在等；没人回答之前，发给它的消息和回调都排在后面。面板会把这种会话标成 **needs you**：打开它、回答完，排着的内容就进去了。
 
 **Mac 上 Alt 就是 Option 键**，但终端默认不把它当 Alt 发出去，`Alt` 键会全部失灵：
 

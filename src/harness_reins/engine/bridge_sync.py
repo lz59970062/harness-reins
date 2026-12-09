@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Callable, Mapping, Optional
 
 from ..core import results
+from ..core.messages import Refused
 from ..runtime import worker_command
 from ..store import link
 from ..store import records as queue_store
@@ -125,6 +126,8 @@ def receive_once(queue: Path, name: str, bot: telegram.Telegram, offset: Optiona
         if isinstance(text, str) and text.startswith("/pair"):
             continue  # the pairing itself, read again, or a second one: never a message for the session
         own_id = message.get("message_id") if isinstance(message.get("message_id"), int) else None
+        if isinstance(message.get("text"), str) and _team_command(queue, bot, message["text"], int(chat["id"]), own_id):
+            continue  # the paired person's own team command: done here, never passed to a session
         attachments = _fetch(queue, name, bot, identity, update["update_id"], message, int(chat["id"]), own_id)
         if attachments is None:
             continue  # answered already: too big, or a kind not passed on
@@ -141,6 +144,33 @@ def receive_once(queue: Path, name: str, bot: telegram.Telegram, offset: Optiona
     last = max(int(update["update_id"]) for update in updates if isinstance(update.get("update_id"), int))
     link.save_offset(queue, name, last + 1, identity)  # tagged: a late write by an old poller is ignored
     return last + 1
+
+
+TEAM_USAGE = "Use /assign NAME COORDINATOR, /release NAME or /team (names here, or NAME@MACHINE)."
+
+
+def _team_command(queue: Path, bot: telegram.Telegram, text: str, chat: int, own_id: Optional[int]) -> bool:
+    """/assign, /release and /team from the paired person (only they get this far): carried out by Reins and
+    answered in the chat, so a session never sees them and cannot pass for them. Whether ``text`` was one."""
+    words = text.split()
+    command = words[0].split("@", 1)[0] if words else ""
+    if command not in ("/assign", "/release", "/team"):
+        return False
+    from . import team
+    names = [word.lstrip("@") for word in words[1:]]
+    try:
+        if command == "/team" and not names:
+            answer = team.describe(queue)
+        elif command == "/assign" and len(names) == 2:
+            answer = "Done: " + team.assign(queue, names[0], names[1])
+        elif command == "/release" and len(names) == 1:
+            answer = "Done: " + team.release(queue, names[0])
+        else:
+            answer = TEAM_USAGE
+    except (Refused, OSError) as exc:
+        answer = f"Not changed: {exc}"
+    bot.send(chat, answer, own_id)
+    return True
 
 
 def _safe_name(name: object, fallback: str) -> str:

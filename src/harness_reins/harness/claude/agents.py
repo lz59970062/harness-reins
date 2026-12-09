@@ -32,7 +32,7 @@ RECORD_BACKGROUND_KINDS = frozenset({"bg", BACKGROUND_KIND})
 
 # Background sessions report `state`, interactive windows `status`.
 _BACKGROUND_ACTIVITY = {"working": sessions.WORKING, "done": sessions.IDLE, "blocked": sessions.BLOCKED}
-_WINDOW_ACTIVITY = {"busy": sessions.WORKING, "idle": sessions.IDLE}
+_WINDOW_ACTIVITY = {"busy": sessions.WORKING, "idle": sessions.IDLE, "waiting": sessions.BLOCKED}
 
 # When two sources describe one session, the higher rank wins: the more of it
 # Reins must leave alone, the higher.

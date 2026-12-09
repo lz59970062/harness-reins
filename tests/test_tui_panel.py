@@ -959,5 +959,13 @@ class FitTests(unittest.TestCase):
         self.assertTrue(cut.endswith("…"))
         self.assertLessEqual(panel.cell_len(cut), 12)
 
+    def test_a_dialog_nobody_sees_is_called_out(self):
+        row = SessionRow(session=SESSION_A, agent="claude", state=sessions.RUNNING, title="t", cwd="/w",
+                         activity=sessions.BLOCKED)
+        self.assertEqual(str(panel._activity(row)), "needs you")
+        self.assertEqual(panel._activity(replace(row, state=sessions.ATTACHED)), "waiting")
+        self.assertEqual(panel._activity(replace(row, activity=sessions.WORKING)), sessions.WORKING)
+
+
 if __name__ == "__main__":
     unittest.main()

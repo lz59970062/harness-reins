@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Callable, Iterable, Mapping, Optional
@@ -97,6 +98,95 @@ def session_list(args: argparse.Namespace) -> int:
     for row in rows:
         print(f"{row['name']:<20} {row['harness']:<7} {row['arrival']:<13} {row['cwd'] or ''}".rstrip())
     print("arrival: live = reaches it now; codex-queue = Codex delivers it; window = waits for this open window's next `reins wait` or for it to close; resume = a headless resume delivers it; inbox = waits until it is read; other-machine = a paired machine delivers it (reins link list)")
+    return 0
+
+
+@_writes_state
+def session_start(args: argparse.Namespace) -> int:
+    from ..harness import AGENTS
+    from .tui import launch
+    from .tui.live import LiveBackend, Zellij
+
+    task = args.task or ""
+    if args.task_file is not None:
+        try:
+            task = sys.stdin.read() if args.task_file == "-" else Path(args.task_file).read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            print(f"reins session start: could not read the task: {exc}", file=sys.stderr)
+            return 2
+    # Nothing of the session this runs in passes on: the new one is its own, and the partner's notice comes
+    # from Reins, not from whoever ran this.
+    environment = AGENTS.child_environment(os.environ)
+    zellij = None
+    if args.agent != "claude":
+        executable = launch.zellij_executable(environment)
+        directory = launch.config_dir()
+        if executable is not None and launch.session_state(executable, directory) == "running":
+            zellij = Zellij(executable, session=launch.SESSION_NAME, config_dir=str(directory),
+                            environment=environment)
+    queue = _queue(args)
+    # A named session that starts one coordinates it. Inside an agent session that is the only coordinator it
+    # can give: naming another would assign a team, which only the user does.
+    try:
+        current = messages.current_session(argparse.Namespace(agent=None, session=None))
+    except rules.Refused:
+        current = None
+    inside = launch.inside_agent(os.environ) is not None
+    caller = messages.name_of(queue, *current) if current else None
+    if inside and args.partner is not None and args.partner != caller:
+        print("reins session start: --with names another coordinator, and only your user assigns those; from a "
+              "session, the new one's coordinator is that session", file=sys.stderr)
+        return 2
+    coordinator = args.partner if args.partner is not None else caller  # None: a session on its own task
+    backend = LiveBackend(queue_root=queue, environment=environment, zellij=zellij)
+    result = backend.start_named(args.name, args.agent, args.cwd or os.getcwd(), task.strip(), coordinator)
+    print(f"reins session start: {result.message}", file=sys.stdout if result.ok else sys.stderr)
+    if result.ok and coordinator is None and current:
+        print(f"reins session start: this session has no name, so @{args.name} works on its own and reports to "
+              "nobody; to lead it as a team, run `reins session register NAME` here before starting others")
+    return 0 if result.ok else 2
+
+
+def _not_an_agent(command: str) -> Optional[int]:
+    """`reins team` changes are the user's: refuse them inside an agent session, as `reins tui` refuses to run."""
+    from .tui import launch
+    agent = launch.inside_agent(os.environ)
+    if agent is None:
+        return None
+    print(f"reins team {command}: refused: this runs inside a {agent} session, and only your user assigns teams. "
+          "Ask your user to run it in a terminal, from the Reins screen, or in their paired chat.", file=sys.stderr)
+    return 2
+
+
+@_writes_state
+def team_assign(args: argparse.Namespace) -> int:
+    from ..engine import team
+    refused = _not_an_agent("assign")
+    if refused is not None:
+        return refused
+    try:
+        print(team.assign(_queue(args), args.name, args.to))
+    except rules.Refused as error:
+        return _refused(error)
+    return 0
+
+
+@_writes_state
+def team_release(args: argparse.Namespace) -> int:
+    from ..engine import team
+    refused = _not_an_agent("release")
+    if refused is not None:
+        return refused
+    try:
+        print(team.release(_queue(args), args.name))
+    except rules.Refused as error:
+        return _refused(error)
+    return 0
+
+
+def team_show(args: argparse.Namespace) -> int:
+    from ..engine import team
+    print(team.describe(_queue(args)))
     return 0
 
 

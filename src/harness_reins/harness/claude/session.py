@@ -482,6 +482,29 @@ def open_window(session: str, environment: Mapping[str, str]) -> Optional[int]:
     return None
 
 
+class Waiting(NamedTuple):
+    what: str                 # Claude Code's own words: "input needed", "dialog open", "sandbox request", ...
+    since: Optional[float]    # when it started waiting, if the record says
+
+
+def waiting_for(session: str, environment: Mapping[str, str]) -> Optional[Waiting]:
+    """What the open window of this session waits on, from its session record; None when it does not wait.
+
+    Claude Code writes ``status: "waiting"`` there while a permission prompt, a
+    question or another dialog is up, whether or not a terminal shows it. Until
+    someone answers, the turn does not end and the hook delivers nothing.
+    """
+    for record in _window_records(environment):
+        if record["sessionId"] != session or record.get("status") != "waiting" or not _window_is_alive(record):
+            continue
+        what = record.get("waitingFor")
+        since = record.get("statusUpdatedAt")
+        return Waiting(what[:80] if isinstance(what, str) and what else "input needed",
+                       since / 1000.0 if isinstance(since, (int, float)) and not isinstance(since, bool) and since > 0
+                       else None)
+    return None
+
+
 def _held(agent: str, session: str, prefix: str) -> bool:
     from ...engine import dispatch
     from ...engine import delivery as delivery_engine

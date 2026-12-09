@@ -22,7 +22,7 @@ from ..core import linkwire, results
 from ..core.messages import Refused
 from ..store import link
 from ..store import records as queue_store
-from . import mailbox
+from . import mailbox, team
 
 HELLO_TIMEOUT = 60.0
 PENDING_PREFIX = "pending-"
@@ -309,6 +309,7 @@ def remove(queue: Path, alias: str) -> dict[str, object]:
         _drop(queue, peer, "the machine was unpaired")
     finally:
         queue_store.release_owner_lock(guard, remove=False)
+    team.unpaired(queue, alias)
     if peer.get("role") == "host":
         return {"alias": alias, "told": "next"}
     told = False
@@ -331,3 +332,5 @@ def forget(queue: Path, alias: str) -> None:
             _drop(queue, peer, "the other machine unpaired")
     finally:
         queue_store.release_owner_lock(guard, remove=False)
+    if peer is not None:
+        team.unpaired(queue, alias)

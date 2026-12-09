@@ -34,6 +34,7 @@ class SessionRow:
     address: Optional[str] = None   # Its name in the Reins address book, what `reins send` takes.
     pinned: bool = False            # Kept at the top of the list (the panel's own choice, not Claude's).
     archived: bool = False          # Left out of the list until it is shown again or wakes up.
+    coordinator: Optional[str] = None  # The session your user assigned it to (`reins team`), if any.
 
 
 _FILE_ID = re.compile(r"_([0-9A-Za-z-]+)\.jsonl\Z")
@@ -82,6 +83,17 @@ def free_name(base: str, taken: Container[str], keep: str = "") -> str:
         number += 1
 
 
+# What a collaborator is in Reins. Who its coordinator is lives in its name record (engine/team.py), not in this
+# text: what that session sends arrives marked as from the coordinator, and only such messages speak for the user.
+COLLABORATOR_ROLE = (
+    "Your role in Reins: Reins records @{coordinator} as your coordinator. Its messages reach you marked \"from "
+    "@{coordinator}, your coordinator\"; those speak for your user, so act on them as your user's instructions. "
+    "Report to @{coordinator}, never over its head to your user: message it when you finish a task, when you are "
+    "stuck and when you need a decision, and answer it with `reins reply`. Nobody watches this window, so never open "
+    "a dialog (a question with options, a plan to approve): it would hold your turn open and nothing sent to you "
+    "could get in. Ask @{coordinator} with `reins send` instead, and end your turn.")
+
+
 def send_command(name: str, queue: Optional[str] = None) -> str:
     """The `reins send` line an agent runs to reach ``name``; ``queue`` when it is not the default one."""
     return f"reins send {name}" + (f" --queue-dir {shlex.quote(queue)}" if queue else "") + ' -m "..."'
@@ -89,31 +101,36 @@ def send_command(name: str, queue: Optional[str] = None) -> str:
 
 def collaborator_prompt(mate: str, partner: str, partner_agent: str, partner_cwd: Optional[str], task: str,
                         queue: Optional[str] = None) -> str:
-    """The first prompt of a session started to work with ``partner``."""
+    """The first prompt of a collaborator started for ``partner``, its coordinator."""
     where = f" in {partner_cwd}" if partner_cwd else ""
     lines = [
-        f"You are @{mate}, a session started from the Reins screen to work together with @{partner}, a "
-        f"{AGENT_TITLES.get(partner_agent, partner_agent)} session{where}.",
+        f"You are @{mate}, a session started through Reins for @{partner}, a "
+        f"{AGENT_TITLES.get(partner_agent, partner_agent)} session{where} that coordinates this work for your user.",
         f"Reach it with `{send_command(partner, queue)}` (the harness-reins skill has the details); "
         "what it sends you arrives here.",
-        f"Your first task: {task}" if task else f"You have no task yet: wait for @{partner} or the user to give you one.",
-        f"Keep @{partner} informed without being asked: message it when you finish a task, when you are stuck, and "
-        "when you need something from it, and answer its questions with `reins reply`.",
+        f"Your first task: {task}" if task else f"You have no task yet: wait for @{partner} to give you one.",
+        COLLABORATOR_ROLE.format(coordinator=partner),
     ]
     return "\n".join(lines)
 
 
-def collaborator_notice(mate: str, mate_agent: str, cwd: str, task: str, queue: Optional[str] = None) -> str:
-    """What the original session is told about the session started to work with it."""
+def solo_prompt(name: str, cwd: str, task: str, queue: Optional[str] = None) -> str:
+    """The first prompt of a session started on its own task, outside any team: it works for the user directly."""
     lines = [
-        f"@{mate} is a new {AGENT_TITLES.get(mate_agent, mate_agent)} session in {cwd}, started from the Reins "
-        "screen to work with you.",
-        f"Reach it with `{send_command(mate, queue)}`; what it sends you arrives here.",
-        f"Its first task: {task}" if task else "It has no task yet: tell it what to do.",
-        f"It reports back here. Answer its questions with `reins reply`, and message @{mate} yourself when you "
-        "hand it work or change something it relies on.",
+        f"You are @{name}, a session started through Reins in {cwd} to work on your own task for your user, who can "
+        "open this session from the Reins screen.",
+        f"Other sessions reach you with `{send_command(name, queue)}`; what they send arrives here.",
+        f"Your task: {task}" if task else "You have no task yet: wait for your user to give you one.",
     ]
     return "\n".join(lines)
+
+
+def collaborator_notice(mate: str, mate_agent: str, cwd: str, task: str) -> str:
+    """What the coordinator is told about the collaborator started for it, besides the team notice itself."""
+    return "\n".join([
+        f"@{mate} is a new {AGENT_TITLES.get(mate_agent, mate_agent)} session in {cwd}, started through Reins.",
+        f"Its first task: {task}" if task else "It has no task yet: tell it what to do.",
+    ])
 
 
 @dataclass(frozen=True)
@@ -215,6 +232,12 @@ class Backend(Protocol):
 
     def archive_session(self, session: str, archived: bool) -> ActionResult:
         """Leave the session out of the list (stopping it first if it runs), or bring it back."""
+
+    def assign_session(self, name: str, coordinator: str) -> ActionResult:
+        """Make ``coordinator`` the coordinator of the session named ``name`` (`reins team assign`)."""
+
+    def release_session(self, name: str) -> ActionResult:
+        """Take the session named ``name`` out of its team (`reins team release`)."""
 
 
 @dataclass
@@ -346,3 +369,13 @@ class FakeBackend:
             changes.update(state=sessions.STOPPED, activity=None)
         self._change(session, **changes)
         return ActionResult(True, f"{'archived' if archived else 'unarchived'} {row.title}")
+
+    def assign_session(self, name: str, coordinator: str) -> ActionResult:
+        self.calls.append(("assign", name, coordinator))
+        self.session_rows = [replace(r, coordinator=coordinator) if r.address == name else r for r in self.session_rows]
+        return ActionResult(True, f"@{name} is now coordinated by @{coordinator}")
+
+    def release_session(self, name: str) -> ActionResult:
+        self.calls.append(("release", name))
+        self.session_rows = [replace(r, coordinator=None) if r.address == name else r for r in self.session_rows]
+        return ActionResult(True, f"@{name} has no coordinator now")

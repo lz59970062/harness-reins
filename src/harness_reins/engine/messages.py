@@ -29,7 +29,7 @@ from ..harness.claude.adapter import CLAUDE_PERMISSION_MODE_ENV
 from ..harness.pi import channel as pi_channel
 from ..store import layout, link
 from ..store import records as queue_store
-from . import dispatch, goals, joining, native_queue, peering, recovery, resume_environment, routes
+from . import dispatch, goals, joining, native_queue, peering, recovery, resume_environment, routes, team
 from . import tasks as managed_tasks
 
 EXPIRED_NOTE = "message expired before it was read"
@@ -85,6 +85,16 @@ def _route(harness: str) -> dict[str, object]:
     return route
 
 
+def _coordinating(queue: Path, name: str, doing: str) -> None:
+    """Refuse to let ``name`` go while sessions here take it as their coordinator (engine/team.py)."""
+    found = team.members(queue, name)
+    if found:
+        raise rules.Refused("name_taken", f"@{name} coordinates {', '.join('@' + item for item in found)}, which "
+                                          f"trust messages from that name, so it cannot be {doing}. Release or "
+                                          f"reassign them first: reins team release NAME, or reins team assign NAME "
+                                          "--to OTHER")
+
+
 def register(queue: Path, args: argparse.Namespace, name: str, *, replace: bool) -> dict[str, object]:
     rules.validate_name(name)
     current = current_session(args)
@@ -107,14 +117,21 @@ def register(queue: Path, args: argparse.Namespace, name: str, *, replace: bool)
         if taken and not replace:
             raise rules.Refused("name_taken", f"{name} already names another {holder.get('harness')} session. "
                                               "Choose another name, or pass --replace to take it over.")
+        if taken:
+            _coordinating(queue, name, "taken over by another session")
         previous = name_of(queue, harness, session)
+        # A rename or a second register keeps the session's coordinator: only the user changes that.
+        kept = team.coordinator(link.load_session(queue, previous) if previous else None)
         if previous not in (None, name):
             if not replace:
                 raise rules.Refused("name_taken", f"this session is already named {previous}. Pass --replace to rename it.")
+            _coordinating(queue, previous, "renamed")
             link.remove_session(queue, previous)
         record = {"schema": rules.SESSION_SCHEMA, "name": name, "harness": harness, "session": session,
                   "cwd": os.path.abspath(getattr(args, "cwd", None) or os.getcwd()),
                   "registered_at": results.timestamp(time.time()), "route": route}
+        if kept is not None:
+            record["coordinator"] = kept
         link.save_session(queue, record)
         link.save_session_environment(queue, name, resume_environment.session_environment(os.environ))
         _expect_waiter(args)
@@ -127,6 +144,8 @@ def unregister(queue: Path, name: str) -> bool:
     guard = link.lock(queue)
     try:
         found = link.load_session(queue, name) is not None
+        if found:
+            _coordinating(queue, name, "unregistered")
         link.remove_session(queue, name)
         return found
     finally:
@@ -181,7 +200,9 @@ def _admit_limits(queue: Path, message: Mapping[str, object], thread: dict[str, 
 
 
 def _sender(queue: Path, args: argparse.Namespace) -> tuple[Optional[str], Optional[str]]:
-    """(name, harness); a session must have a name so that a reply can reach it."""
+    """(name, harness); a session must have a name so that a reply can reach it. A notice comes from Reins."""
+    if getattr(args, "reins_notice", False):
+        return None, None
     current = current_session(args)
     if current is None:
         return None, None
@@ -269,11 +290,24 @@ def _admit(queue: Path, message: dict[str, object], target: Mapping[str, object]
                         "cwd": target["cwd"], "route": target.get("route") or {}, "wake": effective,
                         "note": note or harness_note, "callback": ids.callback_id(str(message["id"])),
                         "admitted_at": now, **(local or {})}
+    # Marked here, on the receiving machine, from its own record: only the receiver's direct coordinator counts.
+    if _from_coordinator(target, message):
+        message["local"]["coordinator"] = team.coordinator(target)
     # Counted first: a crash below then errs towards the limit, never past it.
     _count(queue, thread, rates, sender, name, now)
     # The record before the callback: if this process dies now, maintain() queues the callback it names.
     link.save_message(queue, message)
     _queue_callback(queue, message, link.load_session_environment(queue, name))
+
+
+def _from_coordinator(target: Mapping[str, object], message: Mapping[str, object]) -> bool:
+    """Whether ``message`` comes from the session ``target``'s record names as its coordinator."""
+    wanted = team.coordinator(target)
+    sender = message["from"].get("name")
+    local = message.get("local") or {}
+    if wanted is None or not isinstance(sender, str) or local.get("bridge"):
+        return False
+    return (f"{sender}@{local['peer']}" if local.get("peer") else sender) == wanted
 
 
 def send_many(queue: Path, args: argparse.Namespace, names: list[str], *, subject: Optional[str], body: str,
@@ -790,6 +824,10 @@ def import_inbound(queue: Path) -> None:
                     bye = True
                 elif kind == "welcome":
                     joining.welcomed(queue, alias, body)
+                elif kind == "team":
+                    team.serve(queue, peer, node, body)
+                elif kind == "team_answer":
+                    team.take_answer(queue, peer, body)
             except (rules.Refused, KeyError, TypeError, ValueError) as exc:
                 link.spool_write(link.quarantine(queue, alias), path.name, data)
                 guard = link.lock(queue)
@@ -896,6 +934,8 @@ def _default_wake(target: Mapping[str, object]) -> str:
 
 def _expect_waiter(args: argparse.Namespace) -> None:
     """A live session that just registered or sent is about to wait; don't resume next to it first."""
+    if getattr(args, "reins_notice", False):
+        return
     current = current_session(args)
     if (current is None or getattr(args, "session", None) or claude_session.live_wait_agent(current[0]) is None
             or os.environ.get(claude_session.RESUMED_TARGET_ENV, "").strip()):

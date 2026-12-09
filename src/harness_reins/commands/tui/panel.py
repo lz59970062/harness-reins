@@ -135,6 +135,17 @@ def _fit_tail(text: str, width: int) -> str:
     return "…" + text
 
 
+def _activity(row: SessionRow) -> Any:
+    # "blocked" means a prompt, a question or another dialog waits for a person (or, for a new Claude
+    # background session, its first prompt). Until someone answers, its turn does not end and nothing
+    # Reins hands it gets in. With no pane here showing it, nobody would know: say so loudly.
+    if row.activity != sessions.BLOCKED:
+        return row.activity or ""
+    if row.state == sessions.RUNNING:
+        return Text("needs you", style="bold reverse")
+    return "waiting"
+
+
 def _session_cells(row: SessionRow) -> List[Any]:
     # Which session, where it runs and what it is doing come first: the panel is narrow. The first cell sits
     # indented under its folder's row and holds the name given in Reins; the harness's own title is beside it.
@@ -144,9 +155,7 @@ def _session_cells(row: SessionRow) -> List[Any]:
         _fit(row.title, TITLE_CELLS),
         "archived" if row.archived else _where(row),
         row.agent,
-        # Claude reports "blocked" both for a session waiting on a denied tool call and for one
-        # waiting for its first prompt; either way it waits for a person.
-        "waiting" if row.activity == sessions.BLOCKED else (row.activity or ""),
+        _activity(row),
         str(row.tasks_running) if row.tasks_running else "",
         str(row.callbacks_pending) if row.callbacks_pending else "",
     ]
@@ -195,6 +204,9 @@ def _session_menu(row: SessionRow) -> List[Tuple[str, str]]:
     options.append(("unpin", "Unpin") if row.pinned else ("pin", "Pin to the top"))
     if row.address:
         options += [("copy-address", "Copy address  @%s" % row.address), ("rename", "Rename address...")]
+        options.append(("assign", "Assign to a coordinator..."))
+        if row.coordinator:
+            options.append(("release", "Release from @%s" % row.coordinator))
     else:
         options.append(("name", "Name it and copy its address..."))
     options.append(("copy-id", "Copy " + COPY_ID_LABELS.get(row.agent, "session id")))
@@ -238,6 +250,8 @@ FAILED_TITLES = {
     "terminal": "Could not open a terminal",
     "message": "The message was not sent",
     "name": "Could not name the session",
+    "assign": "Could not assign the session",
+    "release": "Could not release the session",
 }
 
 # Task states that mean it has not ended yet (the same set `reins log` follows).
@@ -1204,6 +1218,15 @@ class ReinsPanel(App[None]):
                                  initial=row.address or ""),
                 lambda name: self._name_given(row, name, rename=True),
             )
+        elif choice == "assign" and row.address:
+            self.push_screen(
+                TextPromptScreen("Coordinator for @%s: a session here, or NAME@MACHINE" % row.address,
+                                 initial=row.coordinator or ""),
+                lambda lead: (lead or "").strip().lstrip("@") and self._run_action(
+                    "assign", backend.assign_session, row.address, (lead or "").strip().lstrip("@")),
+            )
+        elif choice == "release" and row.address:
+            self._run_action("release", backend.release_session, row.address)
         elif choice == "stop":
             self._confirm_stop(row)
         elif choice == "archive":

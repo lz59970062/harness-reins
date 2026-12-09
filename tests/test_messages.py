@@ -124,6 +124,42 @@ class DirectoryTests(MessageTestCase):
         self.assertEqual(rows["reviewer"]["arrival"], "resume")
         self.assertEqual(rows["tester"]["arrival"], "inbox")
 
+    def test_session_start_runs_on_its_own_and_needs_the_screen_for_a_pane(self):
+        from harness_reins.commands.tui import live
+        from harness_reins.commands.tui.backend import ActionResult
+        task = self.root / "task.txt"
+        task.write_text("sort the data\n", encoding="utf-8")
+        calls = []
+
+        def start_named(backend, name, agent, cwd, task, coordinator):
+            calls.append((backend.environment, backend.zellij, name, agent, cwd, task, coordinator))
+            return ActionResult(True, f"started @{name}")
+
+        claude = inside("claude", CLAUDE_SESSION)
+        with mock.patch.object(live.LiveBackend, "start_named", start_named):
+            # From a session with no name it is a session on its own task, with no coordinator.
+            code, out, err = self.reins(claude, "session", "start", "solo", "--agent", "claude")
+            self.assertEqual(code, 0, err)
+            self.assertIsNone(calls.pop()[-1])
+            self.assertIn("works on its own and reports to nobody", out)
+            self.assertEqual(self.reins(claude, "session", "register", "lead")[0], 0)
+            code, out, err = self.reins(claude, "session", "start", "helper", "--agent", "claude", "--cwd",
+                                        str(self.root), "--task-file", str(task))
+        self.assertEqual(code, 0, err)
+        self.assertIn("started @helper", out)
+        self.assertNotIn("reports to nobody", out)
+        environment, zellij, *rest = calls[0]
+        self.assertEqual(rest, ["helper", "claude", str(self.root), "sort the data", "lead"])
+        self.assertIsNone(zellij)
+        # The session it ran in does not pass on, to the new session or to the notice.
+        self.assertNotIn("CLAUDE_CODE_SESSION_ID", environment)
+        code, _, err = self.reins({"REINS_ZELLIJ": str(self.root / "no-zellij")}, "session", "start", "helper",
+                                  "--agent", "pi", "--cwd", str(self.root), "--with", "lead")
+        self.assertEqual(code, 2)
+        self.assertIn("reins tui", err)
+        self.assertIsNone(link.load_session(self.queue, "helper"))
+
+
     def test_a_taken_name_is_refused_unless_replaced(self):
         self.register_all()
         other = inside("codex", "01a15842-0000-7630-9fee-869784c02260")

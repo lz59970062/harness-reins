@@ -69,6 +69,10 @@ Put submission options before `--`:
 | `reins session register <name>` | Name the current session |
 | `reins install-claude-hook [--remove]` | Add or remove the Claude Code hook that delivers into open windows |
 | `reins session list` | See the sessions, and how a message reaches each one now |
+| `reins session start <name> --agent <claude\|codex\|pi\|agy> [--task <task>] [--with <coordinator>]` | Start a named session: run in a named session, its coordinator is that session; from a plain shell it works on its own task, unless `--with` names a coordinator (inside a session `--with` can only name the caller). Listed in the TUI at that address; Claude Code starts in the background, the other three in a pane of the Reins screen, so `reins tui` must be running |
+| `reins team assign <name>[@machine] --to <lead>[@machine]` | Make `lead` the coordinator of `name`: its messages reach `name` marked as the coordinator's and speak for you. A session on a paired machine is changed there and must confirm within a minute. Refused inside an agent session; both sides get a notice |
+| `reins team release <name>[@machine]` | Take `name` out of its team; it works for you directly again |
+| `reins team show` | Who coordinates whom on this machine |
 | `reins session unregister <name>` | Remove a name |
 | `reins send <name> --subject <subject> -m <text>` | Send a message, starting a new thread |
 | `reins reply <message-id> -m <text>` | Reply, which also acknowledges the message |
@@ -76,7 +80,7 @@ Put submission options before `--`:
 | `reins message show <message-id>` | Read one message and its state |
 | `reins message alerts` | See threads stopped at a limit; `--clear` removes the alerts |
 
-A Claude Code session with nothing listening, or a closed `reins pi` session, is resumed headless by default. Codex holds the message in its queue unless you pass `--wake resume`. `--wake never` starts nothing. See [Messages between sessions](../guides/messages.md).
+A Claude Code session with nothing listening, or a closed `reins pi` session, is resumed headless by default. Codex holds the message in its queue unless you pass `--wake resume`. `--wake never` starts nothing. `--expect-reply 2h` (on `send` and `reply`) reminds the sending session once if no reply has come back by then, here or across machines. See [Messages between sessions](../guides/messages.md).
 
 ## Preview commands
 

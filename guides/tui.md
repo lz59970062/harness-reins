@@ -77,6 +77,7 @@ the same.
 | Start a collaborator... | Start a new session to work with this one (below) |
 | Pin to the top / Unpin | Keep it at the top. Only the Reins panel changes, not Claude's own list |
 | Copy address / Name it... / Rename address... | Copy, add or change its address in the Reins address book (below) |
+| Assign to a coordinator... / Release from @lead | Put it in a team under another session, or take it out (`reins team`, see the messages guide) |
 | Copy Claude session id / Codex thread id / Pi session file | Copy the id the harness itself takes: `claude --resume`, `codex resume`, `pi --session` |
 | Stop... | Same as `s`, after a confirmation |
 | Archive / Stop and archive... / Unarchive | Fold it out of the list, stopping it first if it runs (after a confirmation). The conversation stays. It comes back by itself when it runs again, starts a task, or has a callback waiting; `a` shows archived sessions |
@@ -84,8 +85,9 @@ the same.
 **Start a collaborator...** asks three things: the harness (skipped when only one is installed), the directory
 (the session's own, so Enter is enough) and a first task (optional). Reins does the rest in one go: a session without
 a Reins address gets one (the original from its title, the new one `<address>-<harness>`, with `-2` added when the
-name is taken), the new session starts knowing its partner and how to reach it with `reins send`, the original gets a
-message with the new address and task, and the new session's pane opens beside the others. The message never wakes a
+name is taken), the new session starts with the original as its coordinator and knows how to reach it with
+`reins send`, the original gets a message with the new address and task, and the new session's pane opens beside
+the others. The message never wakes a
 closed session; it reads it when it next opens. A new Codex session is named once Codex lists its thread, which Reins
 waits up to 30 seconds for. A DeepSeek Harness session can be the original (it reads the message while its `reins wait` runs) but cannot be
 started as a collaborator.
@@ -147,6 +149,10 @@ the terminal. Clicking a pane and scrolling with the wheel work too.
 | `Alt+q` | Asks first, with Detach preselected; choose Quit to end the whole screen | When ended, Claude Code and Codex keep running in the background; Pi sessions and your own shells in it end |
 
 `Ctrl+Q` in the panel also leaves: choose to leave for now (as `Alt+d`) or end the whole screen (as `Alt+q`).
+
+A Claude Code session that waits on a permission prompt, a question or another dialog keeps waiting after its pane
+closes, and until someone answers, its messages and callbacks queue up behind it. The panel marks such a session
+**needs you**: open it, answer, and what queued arrives.
 
 **On a Mac, Alt is the Option key**, but terminals do not send it as Alt until you say so, and until then no `Alt`
 key works:

@@ -60,6 +60,61 @@ reins send planner --wake resume -m "CI is broken and needs attention now."
 reins send reviewer --wake never -m "When you have time."
 ```
 
+## Teams: you assign, Reins records
+
+A session on its own works for you directly. When you want one session to lead others, assign it as their
+coordinator. From then on its messages reach them marked "from @lead, your coordinator", and only those speak for
+you: the collaborators act on them, report back to the lead rather than to you, and ask the lead instead of opening
+dialogs. A lead can have a lead of its own, so teams nest.
+
+```bash
+reins team assign helper --to lead     # lead coordinates helper
+reins team assign helper@gpu1 --to lead   # helper runs on the paired machine gpu1
+reins team release helper              # helper works for you directly again
+reins team show                        # who coordinates whom on this machine
+```
+
+You can do the same from a session's menu on the Reins screen (Assign to a coordinator..., Release from @lead), or
+from your paired Telegram chat with `/assign helper lead`, `/release helper` and `/team`; the bridge carries out
+those commands itself, answers in the chat and never passes them to a session.
+
+A session that starts another one makes it its collaborator:
+
+```bash
+reins session start helper --agent claude --task "Check the plots in figs/ against the paper"
+```
+
+Run in a named session, this starts `helper` on that task with the caller as its coordinator. Run from a plain
+shell, `helper` works on its own task for you, unless `--with NAME` names its coordinator. Claude Code starts in the
+background; Codex, Pi and Antigravity run in a pane of the Reins screen, so `reins tui` must be running. Without
+`--task` it waits to be given one.
+
+How it holds together:
+
+- **One record.** The collaborator's name record holds its coordinator: `lead`, or `lead@gpu1` for a session on a
+  paired machine. It lives on the collaborator's machine only. Assigning a session on another machine is done on
+  that machine: the request goes through the pairing and must be confirmed within a minute, or the command fails
+  and nothing changes.
+- **Checked at delivery.** Reins marks a message as the coordinator's when it arrives, on the receiving machine,
+  from that machine's record. Only the direct coordinator counts, never its own lead. Every other message is
+  another agent's words, as before.
+- **Kept consistent.** Both sessions must exist, a session cannot lead itself, and a loop on this machine is
+  refused. A lead that still has members here cannot be renamed or unregistered until you release or reassign
+  them. A loop across machines is not detected; `reins team show` on each machine shows it, and `release` undoes it.
+- **Visible.** Each change sends the sessions it concerns a message saying what changed, so the messages are the
+  record. Unpairing a machine also ends every coordinator role it held here, and the collaborators are told.
+- **No dialogs where nobody answers.** A session with a coordinator never opens a dialog (a question with options, a
+  plan to approve), and neither does any session you talk to from Telegram. In Claude Code, Reins refuses question
+  dialogs and plan mode there; Codex, Pi and Antigravity follow the rule from their skill and the notice they get. A session with no coordinator,
+  at the top of a team or on its own, may open one at the terminal.
+
+Only you set teams: `reins team assign` and `release` refuse to run inside an agent session, and an agent that starts
+a session can make only itself its coordinator. This guards against mistakes, not against a determined agent: an
+agent runs as your own system user and could bypass the CLI. A paired machine is trusted the same way: what it sends
+as a team request is taken as its user's. A coordinator on another machine is known by its name there, so if that
+name later goes to another session, release the collaborators first. Since every change is announced to both
+sides, none goes unseen.
+
 ## See messages and their state
 
 ```bash
@@ -81,6 +136,16 @@ A state says only what is known:
 | `unknown` | Reins cannot tell whether it arrived and will not resend by itself; check the other session first |
 | `expired` | Nobody read it within 7 days |
 | `canceled` | Withdrawn with `reins cancel` |
+
+### Waiting for an answer
+
+When a session hands out work and needs the answer, it adds `--expect-reply`:
+
+```bash
+reins send reviewer@gpu1 --expect-reply 2h -m "Review feature/queue and tell me what blocks the merge."
+```
+
+If no answer has come back after 2 hours, Reins sends the sender one reminder that says what became of the message (`queued`, `published`, `acked`, ...), so the sender can ask again, carry on, or tell you. A reply with `reins reply`, or any later message to the sender on that thread, counts as an answer. The wait works the same on this machine, on a paired machine and through a Telegram bridge: the sender's machine keeps track of it, and the other side never sees it. Waits run from 1 minute to 30 days (`30m`, `4h`, `2d`); a plain shell has nobody to remind, so only a named session can use it. Reins reminds once and does not nag the recipient.
 
 ## Agents that will not stop talking
 

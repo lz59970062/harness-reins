@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.7 — 2026-12-11
 
 - Messages and callbacks no longer get stuck at a Claude Code window after you interrupt a turn. Reins delivers to
   an open window through its hook, which Claude Code started only on `SessionStart` and `Stop`. `Stop` does not run

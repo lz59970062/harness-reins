@@ -1600,6 +1600,7 @@
 </tbody>
 </table>
 <p><strong>开协作会话</strong>：选 Start a collaborator...，依次选用哪个 Harness（只装了一个就不问）、目录（默认是原会话的目录，回车即可）和第一项任务（可以留空）。剩下的 Reins 一次做完：两边没有 Reins 地址的自动起一个（原会话按标题起名，新会话叫 <code>&lt;原地址&gt;-&lt;harness&gt;</code>，重名自动加 <code>-2</code>），新会话一开始就以原会话为协调者，知道怎么用 <code>reins send</code> 找它，原会话收到一条消息，告诉它新搭档的地址和任务，新会话的窗格开在旁边。通知原会话不会唤醒已关闭的会话，它下次打开时会读到。新的 Codex 会话要等 Codex 列出它的线程才能登记地址，最多等 30 秒。DeepSeek Harness 会话可以当原会话（它在 <code>reins wait</code> 运行时才会读到通知），但不能被开成协作者。</p>
+<p>面板打开期间，各行位置固定不变：会话第一次出现时排一次序（置顶的在前，然后是正在运行的，然后按新旧），之后会话启动或停止都不会挪位置。后来出现的会话放在最上面，重新打开面板才会整体重排。</p>
 <p>置顶和归档只记在 Reins 自己的文件里（<code>~/.reins/tui/sessions.json</code>），不会删除任何对话。Claude Code 外部改不了会话标题，也没有删除单个对话的命令，所以菜单里没有这两项；标题可以在会话里用 <code>/rename</code> 改。菜单只列出会话所在 Harness 支持的操作：停止只对 Claude Code，分叉对 Claude Code 和 Codex，DeepSeek Harness 会话没有“打开”。</p>
 <h3 id="复制会话地址">复制会话地址<a class="headerlink" href="#复制会话地址" title="Permanent link">&para;</a></h3>
 <p>地址是会话在 Reins 通讯录里的名字。复制后，到别的对话里告诉 agent “发给 @这个地址”，它就会用 <code>reins send</code> 送过去。已经有名字的会话，标题前面会显示 <code>@名字</code>，置顶的会话前面有 <code>★</code>。</p>

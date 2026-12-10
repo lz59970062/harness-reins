@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Fixed a loop that could fill a disk. To deliver a callback to a closed Claude Code session, Reins brings it up as
+  a background session. When Claude started a copy under another id instead (as it does when it thinks another process
+  has the session), Reins removed the copy and tried again 10 seconds later, without limit. Each copy left a full
+  transcript in `~/.claude/projects`. On one machine this created about a thousand copies an hour and used about
+  290 GB. Now Reins tries a background resume of a session at most once every three minutes, counted before Claude
+  runs. After a copy, the callback goes to a headless resume instead.
+
 ## 0.15.5 — 2026-12-09
 
 - A session waiting on a dialog no longer leaves you guessing why nothing arrives. While a Claude Code session waits

@@ -200,6 +200,25 @@ class ResumeForCallbackTests(BackgroundCase):
         self.assertIn("did not come up", self.resume(FakeClaude(), closed, now=1010.0))
         self.assertIsNone(self.resume(FakeClaude(), closed, now=1000.0 + background.RETRY_AFTER_SECONDS + 1))
 
+    def test_a_copy_goes_headless_and_is_not_tried_again(self) -> None:
+        # Claude starting a copy each time once filled a disk: a copy every few seconds, each a full
+        # transcript. One copy per session per window at most, and the callback goes headless.
+        closed = SessionView(agent="claude", session=SESSION, state=sessions.CLOSED)
+        fake = FakeClaude(short="f87b2607")
+        self.assertIn("copy", self.resume(fake, closed, now=1000.0))
+        self.assertEqual(fake.claude_calls()[-2:], [["stop", "f87b2607"], ["rm", "f87b2607"]])
+        for moment in (1010.0, 1020.0, 1000.0 + background.RETRY_AFTER_SECONDS - 1):
+            again = FakeClaude(short="f87b2607")
+            self.assertIsNotNone(self.resume(again, closed, now=moment))
+            self.assertFalse([call for call in again.claude_calls() if call[:1] == ["--bg"]])
+
+    def test_a_try_counts_even_when_it_fails(self) -> None:
+        closed = SessionView(agent="claude", session=SESSION, state=sessions.CLOSED)
+        self.assertIn("trusted", self.resume(FakeClaude(untrusted=True), closed, now=1000.0))
+        again = FakeClaude()
+        self.assertIn("did not come up", self.resume(again, closed, now=1010.0))
+        self.assertFalse([call for call in again.claude_calls() if call[:1] == ["--bg"]])
+
     def test_a_session_with_a_process_is_left_to_its_hook(self) -> None:
         fake = FakeClaude()
         window = SessionView(agent="claude", session=SESSION, state=sessions.FOREIGN, pid=42)

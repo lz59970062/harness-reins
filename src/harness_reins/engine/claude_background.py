@@ -311,6 +311,12 @@ def resume_for_callback(root: Path, session: str, cwd: str, environment: Mapping
     Returns why it did not when the caller should resume headless instead, or
     None when the session is now up (or another process has it): either way the
     callback waits for the hook. Never raises.
+
+    Each session gets at most one try per RETRY_AFTER_SECONDS, counted before
+    Claude runs, so no outcome can turn into a loop. A copy in particular means
+    Claude would not continue this session in the background: the callback
+    goes headless rather than coming back to start another copy, each of which
+    leaves a full transcript behind.
     """
     now = time.time() if now is None else now
     if environment.get(DISABLE_ENV, "").strip() == "0":
@@ -326,15 +332,15 @@ def resume_for_callback(root: Path, session: str, cwd: str, environment: Mapping
         if _recent(root, session, now):
             return "a background resume of this session did not come up"
         stopped = view is not None and view.state == sessions.STOPPED
+        _remember(root, session, now)
         resume(session, cwd, environment, stopped=stopped, settings=settings_argument(reins_commands),
                permission_mode=permission_mode, extra=extra, run=run)
-    except StartedCopy:
-        return None
+    except StartedCopy as exc:
+        return f"Claude started a copy instead of continuing it in the background ({exc})"
     except BackgroundError as exc:
         return str(exc)
     except Exception as exc:  # A bug here must not stop delivery: the headless resume still works.
         return f"{type(exc).__name__}: {exc}"
-    _remember(root, session, now)
     print(f"reins: resumed Claude session {session} in the background; its hook delivers the callback",
           file=sys.stderr, flush=True)
     return None

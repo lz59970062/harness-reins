@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Messages and callbacks no longer get stuck at a Claude Code window after you interrupt a turn. Reins delivers to
+  an open window through its hook, which Claude Code started only on `SessionStart` and `Stop`. `Stop` does not run
+  when you press Esc during a turn or the turn ends on an API error, so after such a turn nothing in the window was
+  listening. The daemon still saw the window open and would not resume the session beside it, so everything sent to
+  it waited ("the original session is open in a window ...") until you typed there again. The hook now also starts on
+  `UserPromptSubmit` and `StopFailure`, so a window always has it running after a turn ends, however it ends. Run
+  `reins setup` once after upgrading.
+
 ## 0.15.6 — 2026-12-10
 
 - Fixed a loop that could fill a disk. To deliver a callback to a closed Claude Code session, Reins brings it up as

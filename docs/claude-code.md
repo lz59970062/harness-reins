@@ -83,11 +83,15 @@ the callback went to a headless resume of this session (see below) and is handle
 
 ## The Reins hook
 
-`reins setup` adds one entry to `SessionStart` and one to `Stop` in `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json`,
-keeping everything else in that file. Each runs `reins _claude-hook` in the background with `asyncRewake`:
-when a callback is ready it exits 2, and Claude Code wakes the model in that same window. An idle window gets it
-within a second; during a turn it arrives when that turn ends, together with anything else that came meanwhile.
-The next `Stop` starts it again. It needs no launch flag. It is verified in the terminal with Claude Code 2.1.318
+`reins setup` adds one entry each to `SessionStart`, `UserPromptSubmit`, `Stop` and `StopFailure` in
+`${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json`, keeping everything else in that file. Each runs `reins _claude-hook`
+in the background with `asyncRewake`: when a callback is ready it exits 2, and Claude Code wakes the model in that
+same window. An idle window gets it within a second; during a turn it arrives when that turn ends, together with
+anything else that came meanwhile. Whichever event comes next starts it again, and a second copy in the same window
+leaves at once. `Stop` alone is not enough: Claude Code skips it when you interrupt a turn with Esc or the turn
+ends on an API error, which used to leave the window with nothing listening until you typed in it again (measured
+on 2.1.337: `UserPromptSubmit` also runs for a turn the hook itself woke, and a hook outlives the turn that started
+it). After upgrading, run `reins setup` once to add the new entries. It needs no launch flag. It is verified in the terminal with Claude Code 2.1.318
 and in the desktop app (Linux over SSH, CLI 2.1.309), where the app labels each delivery "Stop hook blocking error"
 although nothing failed. Resuming a closed desktop session has not been tested yet.
 

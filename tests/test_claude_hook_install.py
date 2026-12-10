@@ -46,6 +46,17 @@ class ClaudeHookInstallTests(unittest.TestCase):
             self.assertTrue(entry["asyncRewake"])
             self.assertEqual(sum("_claude-hook" in json.dumps(group) for group in settings["hooks"][event]), 1)
 
+    def test_setup_over_an_older_install_listens_after_every_kind_of_turn(self) -> None:
+        # Stop does not run after Esc or an API error; with only SessionStart and Stop, such a turn left the
+        # window with nothing listening, and messages to it waited until the user typed there again.
+        entry = {"hooks": [{"type": "command", "command": COMMAND, "async": True, "asyncRewake": True}]}
+        self.settings.write_text(json.dumps({"hooks": {"SessionStart": [entry], "Stop": [entry]}}))
+        skill_install.configure_claude_hook(COMMAND)
+        hooks = self.read()["hooks"]
+        for event in ("SessionStart", "UserPromptSubmit", "Stop", "StopFailure"):
+            self.assertEqual(sum("_claude-hook" in json.dumps(group) for group in hooks[event]), 1, event)
+            self.assertTrue(hooks[event][-1]["hooks"][0]["asyncRewake"], event)
+
     def test_removing_it_leaves_only_what_the_user_had(self) -> None:
         theirs = {"hooks": [{"type": "command", "command": "their-tool"}]}
         original = {"model": "x", "hooks": {"Stop": [theirs]}}

@@ -471,6 +471,29 @@ class LiveWaiterTests(unittest.TestCase):
         self.assertEqual((status, output), (0, ""))
         self.assertIn("no waiter is needed", errors)
 
+    def test_hooks_started_together_register_only_one(self) -> None:
+        # StopFailure and the user's next prompt can start two hooks within a second; only one may listen.
+        import threading
+
+        for _ in range(20):
+            barrier = threading.Barrier(4)
+            results: list[object] = []
+
+            def start() -> None:
+                barrier.wait()
+                results.append(claude_session.register_only_hook(WINDOW_SESSION))
+
+            threads = [threading.Thread(target=start) for _ in range(4)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            winners = [watcher for watcher in results if watcher is not None]
+            self.assertEqual(len(winners), 1)
+            self.assertTrue(claude_session.hook_is_held(WINDOW_SESSION))
+            claude_session.release_live_watcher(winners[0])
+            self.assertFalse(claude_session.hook_is_held(WINDOW_SESSION))
+
     def test_wait_skips_callbacks_the_daemon_is_delivering(self) -> None:
         self.enqueue("cb-busy")
         target_lock = delivery_engine.acquire_target_lock({"target": {"kind": "session", "session": SESSION}}, blocking=False)

@@ -24,7 +24,10 @@ SHELL_HOOK_BEGIN = "# >>> harness-reins pending status >>>"
 SHELL_HOOK_END = "# <<< harness-reins pending status <<<"
 SKILL_TARGETS = ("codex", "claude", "pi", "dsh", "agy", "both", "all")
 CLAUDE_HOOK_COMMAND = claude_session.HOOK_COMMAND
-CLAUDE_HOOK_EVENTS = ("SessionStart", "Stop")
+# Stop alone left a window deaf after a turn that ends without one (Esc, an API error): measured on 2.1.337,
+# UserPromptSubmit also runs for a turn the hook itself woke, and a hook outlives the turn that started it.
+# A second copy in the same window steps aside at once (hook_is_held), so one listens per window.
+CLAUDE_HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "Stop", "StopFailure")
 CLAUDE_HOOK_TIMEOUT_SECONDS = claude_session.HOOK_TIMEOUT_SECONDS
 # A choice dialog holds the turn open, so nothing the hook above delivers gets in: note the question (engine/asking.py).
 CLAUDE_ASKING_EVENT, CLAUDE_ASKING_MATCHER, CLAUDE_ASKING_FLAG = "PreToolUse", "AskUserQuestion|EnterPlanMode", "--asking"

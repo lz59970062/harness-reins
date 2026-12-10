@@ -237,6 +237,9 @@ LIVE_WAIT_TITLES = {"claude": "Claude Code", "dsh": "DeepSeek Harness", "agy": "
 CHANNEL_WATCHER_PREFIX = "channel-"
 # So does the waiter Claude Code runs from the hook `reins setup` installs.
 HOOK_WATCHER_PREFIX = "hook-"
+# Held for the moment a hook checks for another one and registers itself: two events close together
+# (StopFailure and the user's next prompt) start two hooks, and only one may listen.
+HOOK_GATE_NAME = ".hook-gate"
 # A headless run keeps a session record too, under this entrypoint, and ends with its turn.
 HEADLESS_ENTRYPOINT = "sdk-cli"
 # SessionStart can run before the window has written its session record.
@@ -406,6 +409,22 @@ def channel_is_held(session: str) -> bool:
 def hook_is_held(session: str) -> bool:
     """Whether the Reins Claude Code hook is delivering this session's callbacks."""
     return _held("claude", session, HOOK_WATCHER_PREFIX)
+
+
+def register_only_hook(session: str) -> Optional[tuple[object, Path]]:
+    """Register this hook as the one listening in its window; None when another hook or a channel already is."""
+    from ...store import records as queue_store
+
+    directory = live_watcher_dir(session)
+    directory.mkdir(parents=True, exist_ok=True)
+    gate = queue_store.acquire_path_lock(directory / HOOK_GATE_NAME, blocking=True)
+    try:
+        if channel_is_held(session) or hook_is_held(session):
+            return None
+        return register_live_watcher(session, prefix=HOOK_WATCHER_PREFIX)
+    finally:
+        if gate is not None:
+            queue_store.release_owner_lock(gate, remove=False)
 
 
 def hook_delivers(agent: str = "claude", environment: Mapping[str, str] = os.environ) -> bool:
@@ -719,7 +738,8 @@ def release_resume_claims(root: Path, callback_ids: list[str]) -> None:
 
 def hook(args: argparse.Namespace,
          expects_callbacks: Optional[Callable[[Path, str], bool]] = None) -> int:
-    """Hidden `reins _claude-hook`: Claude Code runs it in the background on SessionStart and Stop.
+    """Hidden `reins _claude-hook`: Claude Code runs it in the background on SessionStart, UserPromptSubmit,
+    Stop and StopFailure (skill_install.CLAUDE_HOOK_EVENTS); a second copy in the same window leaves at once.
 
     Exit code 2 wakes the model in the open window with what is on stderr, even
     when the window is idle, and the next Stop starts this again. A callback
@@ -743,7 +763,9 @@ def hook(args: argparse.Namespace,
         return 0
     root = layout.queue_dir(args).expanduser().absolute()
     queue_store.ensure_daemon_dirs(root)
-    watcher = register_live_watcher(session, prefix=HOOK_WATCHER_PREFIX)
+    watcher = register_only_hook(session)
+    if watcher is None:
+        return 0
     started = time.monotonic()
     try:
         while True:

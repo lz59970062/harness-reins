@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.6 — 2026-12-10
 
 - Fixed a loop that could fill a disk. To deliver a callback to a closed Claude Code session, Reins brings it up as
   a background session. When Claude started a copy under another id instead (as it does when it thinks another process

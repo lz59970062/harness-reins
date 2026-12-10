@@ -92,6 +92,8 @@ closed session; it reads it when it next opens. A new Codex session is named onc
 waits up to 30 seconds for. A DeepSeek Harness session can be the original (it reads the message while its `reins wait` runs) but cannot be
 started as a collaborator.
 
+Rows keep their places while the panel is open. It sorts them once when it lists a session (pinned first, then sessions that are running, then newest), so a session that starts or stops does not move. A session that appears later goes to the top, and reopening the panel sorts everything again.
+
 Pins and archives live only in a file of Reins' own (`~/.reins/tui/sessions.json`); nothing is deleted. Claude Code
 cannot rename a session or delete one conversation from outside it, so the menu has neither; rename a session with
 `/rename` inside it. The menu shows only what a session's harness supports: Stop is for Claude Code, Fork for Claude

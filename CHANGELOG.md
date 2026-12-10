@@ -9,6 +9,11 @@
   it waited ("the original session is open in a window ...") until you typed there again. The hook now also starts on
   `UserPromptSubmit` and `StopFailure`, so a window always has it running after a turn ends, however it ends. Run
   `reins setup` once after upgrading.
+- The session list in `reins tui` no longer jumps. It was rebuilt every three seconds, which scrolled it back to the
+  top, and it re-sorted running sessions first on every refresh, so a session moved (with its folder) each time it
+  started or stopped, for example during a short headless resume. Now the list is redrawn only where something
+  changed, keeps its scroll position, and keeps each row where it was while the panel is open. New sessions appear
+  at the top; pinning still moves a session to the top.
 
 ## 0.15.6 — 2026-12-10
 

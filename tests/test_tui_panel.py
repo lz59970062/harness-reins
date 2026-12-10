@@ -393,6 +393,83 @@ class ReinsPanelTests(unittest.IsolatedAsyncioTestCase):
         await pilot.press("enter")
         await settle(app, pilot)
 
+    async def refresh(self, app, pilot):
+        app.refresh_data()
+        await settle(app, pilot)
+
+    async def test_rows_keep_their_places_while_the_panel_is_open(self):
+        backend = make_backend()
+        app = make_app(backend)
+        async with app.run_test() as pilot:
+            await settle(app, pilot)
+            before = self.shown(app)
+            # The closed session starts and the attached one stops: neither moves, nor do their folders.
+            backend.session_rows = [replace(row, state=sessions.RUNNING, started_at=9000.0) if row.session == SESSION_C
+                                    else replace(row, state=sessions.CLOSED) if row.session == SESSION_D else row
+                                    for row in backend.session_rows]
+            await self.refresh(app, pilot)
+            self.assertEqual(self.shown(app), before)
+            self.assertEqual(str(app.query_one("#sessions-table", DataTable).get_row(SESSION_C)[0]), "  \u25cf ")
+            # A session listed for the first time goes above the others, even an old closed one.
+            new = "eeeeeeee-0000-4000-8000-000000000005"
+            backend.session_rows.append(SessionRow(session=new, agent="claude", state=sessions.CLOSED,
+                                                   title="new one", cwd="/home/u/new", started_at=1.0))
+            await self.refresh(app, pilot)
+            listed = [panel.FOLDER_KEY + "/home/u/new", new] + before
+            self.assertEqual(self.shown(app), listed)
+            # A new session in a folder already listed goes to the top of that folder; the folder stays put.
+            sibling = "ffffffff-0000-4000-8000-000000000006"
+            backend.session_rows.append(SessionRow(session=sibling, agent="claude", state=sessions.CLOSED,
+                                                   title="sibling", cwd="/home/u/old", started_at=1.0))
+            await self.refresh(app, pilot)
+            listed = listed[:-1] + [sibling, SESSION_C]
+            self.assertEqual(self.shown(app), listed)
+            # Pinning lifts a session and its folder to the top; unpinning puts them back in their places.
+            backend.pin_session(SESSION_C, True)
+            await self.refresh(app, pilot)
+            self.assertEqual(self.shown(app)[:3], [panel.FOLDER_KEY + "/home/u/old", SESSION_C, sibling])
+            backend.pin_session(SESSION_C, False)
+            await self.refresh(app, pilot)
+            self.assertEqual(self.shown(app), listed)
+            # A known session moved to a folder never listed: that folder sits where the session did.
+            backend.session_rows = [replace(row, cwd="/home/u/moved") if row.session == SESSION_A else row
+                                    for row in backend.session_rows]
+            await self.refresh(app, pilot)
+            at = listed.index(panel.FOLDER_KEY + "/home/u/motion")
+            self.assertEqual(self.shown(app)[at:at + 2], [panel.FOLDER_KEY + "/home/u/moved", SESSION_A])
+
+    async def test_a_refresh_keeps_a_scrolled_list_where_it_is(self):
+        def session(number: int) -> str:
+            return "%08x-0000-4000-8000-%012x" % (number, number)
+        backend = FakeBackend(session_rows=[
+            SessionRow(session=session(number), agent="claude", state=sessions.CLOSED, title="s%d" % number,
+                       cwd="/home/u/f%d" % number, started_at=float(number))
+            for number in range(60)])
+        app = make_app(backend)
+        async with app.run_test(size=(100, 30)) as pilot:
+            await settle(app, pilot)
+            table = app.query_one("#sessions-table", DataTable)
+            table.scroll_to(y=40, animate=False)
+            await settle(app, pilot)
+            self.assertEqual(table.scroll_y, 40)
+            cleared = []
+            clear = table.clear
+            table.clear = lambda *args, **kwargs: (cleared.append(1), clear(*args, **kwargs))[1]
+            # Nothing changed: the table is left alone.
+            await self.refresh(app, pilot)
+            self.assertEqual((table.scroll_y, cleared), (40, []))
+            # A cell changed: updated in place.
+            backend.session_rows = [replace(row, callbacks_pending=1) if row.session == session(30) else row
+                                    for row in backend.session_rows]
+            await self.refresh(app, pilot)
+            self.assertEqual((table.scroll_y, cleared), (40, []))
+            self.assertEqual(str(table.get_row(session(30))[6]), "1")
+            # A row came: the table is rebuilt at the same scroll position.
+            backend.session_rows.append(SessionRow(session=session(99), agent="claude", state=sessions.CLOSED,
+                                                   title="s99", cwd="/home/u/f99", started_at=99.0))
+            await self.refresh(app, pilot)
+            self.assertEqual((table.scroll_y, cleared), (40, [1]))
+
     def first_row(self, app):
         table = app.query_one("#sessions-table", DataTable)
         return table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value if table.row_count else None

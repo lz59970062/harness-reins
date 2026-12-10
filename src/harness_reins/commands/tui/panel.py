@@ -113,8 +113,16 @@ def _time_of(timestamp: Optional[float]) -> str:
 
 
 def _session_sort_key(row: SessionRow) -> Tuple[bool, bool, float]:
-    # Pinned sessions first, then sessions with a process, then newest first.
+    # Pinned sessions first, then sessions with a process, then newest first. The panel sorts by this only when
+    # it first lists a session (ReinsPanel._remember_places), so rows do not move as sessions start and stop.
     return (not row.pinned, row.state not in _PROCESS_STATES, -(row.started_at or 0.0))
+
+
+def _cell_signature(cell: Any) -> Any:
+    """What a cell shows, comparable with ==: Text compares its spans but not its own style (dim rows)."""
+    if isinstance(cell, Text):
+        return (cell.plain, str(cell.style), tuple(cell.spans))
+    return cell
 
 
 def _fit(text: str, width: int) -> str:
@@ -171,10 +179,11 @@ def _folder_cells(cwd: str, count: int) -> List[Any]:
             Text("%d session%s" % (count, "" if count == 1 else "s"), style="dim"), "", "", "", "", ""]
 
 
-def _by_folder(rows: Sequence[SessionRow]) -> List[Tuple[str, List[SessionRow]]]:
-    """Sessions grouped by directory; a folder sorts where its first session would (pinned, running, newest)."""
+def _by_folder(rows: Sequence[SessionRow],
+               key: Callable[[SessionRow], Any] = _session_sort_key) -> List[Tuple[str, List[SessionRow]]]:
+    """Sessions grouped by directory, in ``key`` order; a folder sorts where its first session does."""
     groups: Dict[str, List[SessionRow]] = {}
-    for row in sorted(rows, key=_session_sort_key):
+    for row in sorted(rows, key=key):
         groups.setdefault(row.cwd or "", []).append(row)
     return list(groups.items())  # dicts keep insertion order: each folder in the order its first session came
 
@@ -612,6 +621,13 @@ class ReinsPanel(App[None]):
         self._goal_rows: List[GoalRow] = []
         self._message_rows: List[MessageRow] = []
         self._session_titles: Dict[str, str] = {}
+        # Where each session and each folder sits, fixed when the panel first lists it, so a session that starts or
+        # stops keeps its row; a session listed later goes to the top of its folder, a new folder to the top of the
+        # list. Pinning still lifts a session, and its folder, to the top.
+        self._places: Dict[str, int] = {}
+        self._folder_places: Dict[str, int] = {}
+        # What each table shows now (table id -> keys and cell signatures): an unchanged list is not redrawn.
+        self._filled: Dict[str, List[Tuple[str, List[Any]]]] = {}
 
     def compose(self) -> ComposeResult:
         yield Static("checking Reins...", id="health")
@@ -700,14 +716,22 @@ class ReinsPanel(App[None]):
     def _render(self, data: Dict[str, Optional[Sequence[Any]]], error: Optional[str]) -> None:
         fresh = data.get("sessions")
         if fresh is not None:
-            every = sorted(fresh, key=_session_sort_key)
+            self._remember_places(fresh)
+            # A pinned session lifts its folder, unless it is archived and hidden.
+            pinned_folders = {row.cwd or "" for row in fresh
+                              if row.pinned and (self._show_archived or not row.archived)}
+            def place(row: SessionRow) -> Tuple[bool, int, bool, int]:
+                folder = row.cwd or ""
+                return (folder not in pinned_folders, self._folder_places[folder],
+                        not row.pinned, self._places[row.session])
+            every = sorted(fresh, key=place)
             self._session_titles = {row.session: row.title for row in every}
             self._taken_names = {row.address for row in every if row.address}
             self._archived_count = sum(1 for row in every if row.archived)
             shown = [row for row in every if self._show_archived or not row.archived]
             table_rows: List[Tuple[str, List[Any]]] = []
             self._table_rows, self._session_rows = [], []
-            for cwd, group in _by_folder(shown):
+            for cwd, group in _by_folder(shown, key=place):
                 table_rows.append((FOLDER_KEY + cwd, _folder_cells(cwd, len(group))))
                 self._table_rows.append((FOLDER_KEY + cwd, None))
                 for row in group:
@@ -739,20 +763,58 @@ class ReinsPanel(App[None]):
         if error is not None:
             self._show_status("refresh failed: %s" % error, ok=False)
 
-    @staticmethod
-    def _fill(table: DataTable, rows: List[Tuple[str, List[Any]]]) -> None:
-        """Replace the rows, keeping the cursor on the same key if it survives, else on the first session."""
+    def _remember_places(self, rows: Sequence[SessionRow]) -> None:
+        """Give sessions and folders listed for the first time a place above the others.
+
+        Places are kept while the panel is open, also for a session that drops out of the list for a while: when it
+        comes back it takes its old row instead of jumping to the top. One number per session.
+        """
+        folders_known = set(self._folder_places)
+        new = [row for row in rows if row.session not in self._places]
+        top = min(self._places.values(), default=0)
+        for offset, row in enumerate(sorted(new, key=_session_sort_key)):
+            self._places[row.session] = top - len(new) + offset
+        # A folder not listed before (new, or one a known session moved to) sits where its first session does.
+        for row in rows:
+            folder, at = row.cwd or "", self._places[row.session]
+            if folder not in folders_known and at < self._folder_places.get(folder, at + 1):
+                self._folder_places[folder] = at
+
+    def _fill(self, table: DataTable, rows: List[Tuple[str, List[Any]]]) -> None:
+        """Show these rows without moving the view.
+
+        The table refreshes every few seconds. Rebuilding it each time sent it back to the top (DataTable.clear
+        resets the scroll position) and then to the cursor, so a list scrolled with the wheel jumped. Now an
+        unchanged list is left alone, changed cells are updated in place, and only a list whose rows come, go or
+        move is rebuilt, at the same scroll position, with the cursor on the same key if it survives, else on the
+        first session.
+        """
+        shown = [(key, [_cell_signature(cell) for cell in cells]) for key, cells in rows]
+        before = self._filled.get(table.id or "")
+        if shown == before and table.row_count == len(rows):
+            return
+        self._filled[table.id or ""] = shown
+        same_rows = before is not None and [key for key, _ in before] == [key for key, _ in shown]
+        if same_rows and table.row_count == len(rows):
+            for index, ((_, cells), (_, now), (_, was)) in enumerate(zip(rows, shown, before)):
+                for column, cell in enumerate(cells):
+                    if now[column] != was[column]:
+                        table.update_cell_at(Coordinate(index, column), cell, update_width=True)
+            return
         selected: Optional[str] = None
         if table.row_count:
             selected = table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value
+        scrolled = table.scroll_y
         table.clear(columns=False)
         for key, cells in rows:
             table.add_row(*cells, key=key)
         if selected is not None and selected in table.rows:
-            table.move_cursor(row=table.get_row_index(selected), animate=False)
+            table.move_cursor(row=table.get_row_index(selected), animate=False, scroll=False)
         else:
             first = next((index for index, (key, _) in enumerate(rows) if not key.startswith(FOLDER_KEY)), 0)
-            table.move_cursor(row=first, animate=False)
+            table.move_cursor(row=first, animate=False, scroll=False)
+        # After the moved cursor's own scroll, which runs once the new rows are measured.
+        table.call_after_refresh(table.scroll_to, y=scrolled, animate=False)
 
     def _task_cells(self, row: TaskRow) -> List[Any]:
         return [

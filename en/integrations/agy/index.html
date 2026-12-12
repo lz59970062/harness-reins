@@ -1403,7 +1403,12 @@ conversation by itself:</p>
 <code>~/.gemini/antigravity-cli/presence/&lt;conversation id&gt;.lock</code>, which the OS releases when the process exits; the daemon
 resumes only while that lock is free, so it never writes to a conversation beside its window.</p>
 <p>Inside a headless resume <code>reins wait</code> returns at once: <code>agy -p</code> waits for its background commands before it exits,
-and the next callback resumes the conversation again after this turn.</p>
+and the next callback resumes the conversation again after this turn. A background command that never ends would
+keep that run, and with it the conversation, busy for good, so five minutes after the ACK Reins ends a run that is
+still going.</p>
+<p>In an open window, the background <code>reins wait</code> is what lets messages in. If a turn ends on an error (a used-up quota,
+say) before the agent starts the next wait, nothing listens and messages wait until it does; <code>reins send</code> says so to
+the sender. Ask the agent in that window to run <code>reins wait</code> in the background again.</p>
 <h2 id="messages">Messages<a class="headerlink" href="#messages" title="Permanent link">&para;</a></h2>
 <p>After <code>reins session register NAME</code>, other sessions reach this conversation with <code>reins send NAME</code>. With the window
 open, messages arrive through the background <code>reins wait</code>; when nothing has the conversation open, a message resumes

@@ -1396,7 +1396,8 @@
 </tbody>
 </table>
 <p>守护进程<strong>不会在对话被打开时恢复它</strong>。窗口和 <code>agy -p</code> 都会对 <code>~/.gemini/antigravity-cli/presence/&lt;对话 ID&gt;.lock</code> 持有排他的 <code>flock</code>，进程退出时由操作系统释放；守护进程只在这个锁空闲时才恢复对话，所以不会与窗口同时写同一个对话。</p>
-<p>headless 恢复中的 <code>reins wait</code> 会立即返回：<code>agy -p</code> 要等后台命令结束才退出，下一个回调会在这一轮结束后再次恢复对话。</p>
+<p>headless 恢复中的 <code>reins wait</code> 会立即返回：<code>agy -p</code> 要等后台命令结束才退出，下一个回调会在这一轮结束后再次恢复对话。如果某个后台命令永远不结束，这次运行连同这个对话就会一直被占着，所以 ACK 之后五分钟它还在运行，Reins 就会结束它。</p>
+<p>在开着的窗口里，消息要靠后台的 <code>reins wait</code> 才能进来。如果某一轮在 agent 启动下一次等待之前就因错误结束（比如额度用完），窗口里就没有人在听，消息会一直等到它重新启动等待为止，<code>reins send</code> 会把这种情况告诉发送方。这时请让那个窗口里的 agent 重新在后台运行 <code>reins wait</code>。</p>
 <h2 id="消息">消息<a class="headerlink" href="#消息" title="Permanent link">&para;</a></h2>
 <p><code>reins session register NAME</code> 之后，其他会话可以用 <code>reins send NAME</code> 找到这个对话。窗口开着时，消息经后台 <code>reins wait</code> 送达；没有进程打开对话时，消息会在后台恢复它（<code>--wake never</code> 则只放进收件箱）。</p>
 <h2 id="沙盒">沙盒<a class="headerlink" href="#沙盒" title="Permanent link">&para;</a></h2>

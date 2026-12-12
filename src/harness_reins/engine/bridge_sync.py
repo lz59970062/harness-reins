@@ -8,7 +8,8 @@ it sent. Two threads keep receiving and sending independent.
 - receive: getUpdates, write the paired chat's text messages to inbound, then move
   the offset past them. A crash between the two repeats an update; the tower takes
   it once, by its update id.
-- send: each outbox file goes out with sendMessage, then a receipt is written and
+- send: each outbox file goes out as a rich message (its Markdown rendered; plain
+  sendMessage when Telegram refuses that), then a receipt is written and
   the outbox file removed. A crash between the two sends that message twice.
 - pairing: until a chat is paired, only a matching `/pair <code>` in a private chat
   is listened to.
@@ -248,7 +249,7 @@ def _deliver(bot: telegram.Telegram, chat: int, text: str, reply_to: Optional[in
     parts: list[Callable[[], list[int]]] = []
     caption = text
     if not files or len(text) > telegram.CAPTION_LIMIT:
-        parts.append(functools.partial(bot.send, chat, text, reply_to))
+        parts.append(functools.partial(bot.send_markdown, chat, text, reply_to))
         caption, reply_to = "", None
     for number, path in enumerate(files):
         parts.append(functools.partial(_upload, bot, chat, path, caption if number == 0 else "",

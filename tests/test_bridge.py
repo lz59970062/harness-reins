@@ -1,6 +1,6 @@
 """Bridges to Telegram (docs/design/bridges.md, group B) against a fake Bot API on this machine.
 
-The fake implements only getMe, getWebhookInfo, getUpdates and sendMessage. Each
+The fake implements getMe, getWebhookInfo, getUpdates, getFile and the send calls. Each
 test drives the poller step by step (bridge_sync.receive_once / send_once) and the
 tower's import, so every state between them can be checked.
 """
@@ -73,10 +73,11 @@ class FakeTelegram:
                 if method == "getFile":
                     path, _, size = fake.files[body["file_id"]]
                     return self.answer(200, {"ok": True, "result": {"file_path": path, "file_size": size}})
-                if method in ("sendMessage", "sendPhoto", "sendDocument"):
+                if method in ("sendMessage", "sendRichMessage", "sendPhoto", "sendDocument"):
                     fake.next_message += 1
-                    fake.sent.append(dict(body, method=method, message_id=fake.next_message,
-                                          text=body.get("text", body.get("caption", ""))))
+                    text = (body["rich_message"]["markdown"] if method == "sendRichMessage"
+                            else body.get("text", body.get("caption", "")))
+                    fake.sent.append(dict(body, method=method, message_id=fake.next_message, text=text))
                     return self.answer(200, {"ok": True, "result": {"message_id": fake.next_message}})
                 return self.answer(404, {"ok": False, "error_code": 404, "description": "Not Found"})
 
@@ -231,13 +232,49 @@ class MessageFlowTests(BridgeTestCase):
         self.assertEqual(self.fake.sent[-1]["reply_parameters"]["message_id"], user_message["message_id"])
 
     def test_a_long_report_goes_in_parts_in_order(self):
-        text = "\n".join(f"line {n} " + "x" * 60 for n in range(200))  # about 14 000 characters
+        text = "\n".join(f"line {n} " + "x" * 60 for n in range(600))  # about 42 000 characters
         self.assertEqual(self.reins(self.secretary, "send", "me@sec", "-m", text)[0], 0)
         self.sync()
-        parts = [sent["text"] for sent in self.fake.sent if sent["text"].startswith("line") or "line" in sent["text"][:10]]
-        self.assertGreaterEqual(len(parts), 4)
-        self.assertTrue(all(len(part) <= telegram.TEXT_LIMIT for part in parts))
-        self.assertEqual("\n".join(parts).replace("\n\n", "\n"), text)
+        parts = [sent for sent in self.fake.sent if "line" in sent["text"][:10]]
+        self.assertEqual([sent["method"] for sent in parts], ["sendRichMessage", "sendRichMessage"])
+        self.assertTrue(all(len(part["text"]) <= telegram.RICH_LIMIT for part in parts))
+        self.assertEqual("\n".join(part["text"] for part in parts).replace("\n\n", "\n"), text)
+
+    def test_markdown_from_the_session_is_sent_to_be_rendered(self):
+        report = "## Run 7\n\n| GPU | util |\n|---|---|\n| 0 | 98% |\n\n- loss `0.31`"
+        code, out, err = self.reins(self.secretary, "send", "me@sec", "--json", "-m", report)
+        self.assertEqual(code, 0, err)
+        self.sync()
+        sent = self.fake.sent[-1]
+        self.assertEqual((sent["method"], sent["rich_message"], sent["chat_id"]),
+                         ("sendRichMessage", {"markdown": report}, CHAT))
+        self.assertEqual(link.load_sent(self.queue, json.loads(out)["id"])["sent"]["state"], "published")
+        # A reply keeps its thread as a rich message too.
+        user_message = self.fake.push("and GPU 3?", reply_to=sent["message_id"])
+        self.sync()
+        [incoming] = link.all_messages(self.queue)
+        self.assertEqual(self.reins(self.secretary, "reply", incoming["id"], "-m", "**idle**")[0], 0)
+        self.sync()
+        self.assertEqual(self.fake.sent[-1]["method"], "sendRichMessage")
+        self.assertEqual(self.fake.sent[-1]["reply_parameters"]["message_id"], user_message["message_id"])
+
+    def test_markdown_telegram_will_not_render_still_arrives_as_plain_text(self):
+        self.fake.error["sendRichMessage"] = (400, "Bad Request: can't parse rich message")
+        code, out, err = self.reins(self.secretary, "send", "me@sec", "--json", "-m", "![chart](plots/loss.png)")
+        self.assertEqual(code, 0, err)
+        self.sync()
+        self.assertEqual((self.fake.sent[-1]["method"], self.fake.sent[-1]["text"]),
+                         ("sendMessage", "![chart](plots/loss.png)"))
+        self.assertEqual(link.load_sent(self.queue, json.loads(out)["id"])["sent"]["state"], "published")
+        # A failure that is not about the text is retried as before, never sent plain in its place.
+        self.fake.error["sendRichMessage"] = (500, "Internal Server Error")
+        self.assertEqual(self.reins(self.secretary, "send", "me@sec", "-m", "later")[0], 0)
+        with self.assertRaises(telegram.TelegramError):
+            bridge_sync.send_once(self.queue, "sec", telegram.Telegram(TOKEN), BOT)
+        self.assertNotIn("later", [sent["text"] for sent in self.fake.sent])
+        del self.fake.error["sendRichMessage"]
+        self.sync()
+        self.assertEqual((self.fake.sent[-1]["method"], self.fake.sent[-1]["text"]), ("sendRichMessage", "later"))
 
     def test_a_repeated_update_makes_one_message(self):
         self.fake.push("once only")
@@ -301,7 +338,7 @@ class MessageFlowTests(BridgeTestCase):
         self.assertEqual(self.reins(self.secretary, "send", "me@sec", "-m", "x" * 2000, "--attach", str(image))[0], 0)
         self.sync()
         text, photo = self.fake.sent[-2:]
-        self.assertEqual((text["method"], len(text["text"])), ("sendMessage", 2000))
+        self.assertEqual((text["method"], len(text["text"])), ("sendRichMessage", 2000))
         self.assertNotIn("caption", photo)
 
     def test_a_retry_after_a_failure_halfway_sends_only_the_rest(self):
@@ -318,7 +355,7 @@ class MessageFlowTests(BridgeTestCase):
             bridge_sync.send_once(self.queue, "sec", bot, BOT)
         del self.fake.error["sendDocument"]
         self.sync()
-        uploads = [entry["method"] for entry in self.fake.sent if entry["method"] != "sendMessage"]
+        uploads = [entry["method"] for entry in self.fake.sent if entry["method"] not in ("sendMessage", "sendRichMessage")]
         self.assertEqual(uploads, ["sendPhoto", "sendDocument"])  # the photo that went is not sent again
         sent = link.load_sent(self.queue, item["id"])["sent"]
         self.assertEqual(sent["state"], "published")
@@ -383,12 +420,15 @@ class MessageFlowTests(BridgeTestCase):
         with self.assertRaises(telegram.TelegramError) as raised:
             bridge_sync.receive_once(self.queue, "sec", bot, None, 0, BOT)
         self.assertIn("another program is receiving", telegram.diagnose(str(raised.exception)))
-        self.fake.error = {"sendMessage": (403, "Forbidden: bot was blocked by the user")}
+        self.fake.error = {"sendRichMessage": (403, "Forbidden: bot was blocked by the user")}
         code, out, err = self.reins(self.secretary, "send", "me@sec", "--json", "-m", "hello?")
         item = json.loads(out)
         self.sync()
         sent = link.load_sent(self.queue, item["id"])["sent"]
         self.assertEqual((sent["state"], sent["code"]), ("failed", "telegram_403"))
+        methods = [method for method, _ in self.fake.calls]
+        after = methods[methods.index("sendRichMessage"):]
+        self.assertNotIn("sendMessage", after)  # a refusal is not sent plain in its place
         self.assertIn("blocked the bot", telegram.diagnose(sent["reason"]))
 
     def test_the_token_is_written_nowhere(self):

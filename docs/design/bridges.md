@@ -74,7 +74,7 @@ reins send me@secretary me@gpu-watch -m "..."  # 群发同样可用
 ## 6. 发：会话 → Telegram
 
 - `reins send me@secretary` 经过同样的准入和限额（发送会话每分钟、这对收发每小时），写进 `link/outbox/secretary/`，轮询进程调 `sendMessage` 发出。
-- **格式：** 按纯文本发送，不用 Markdown 或 HTML 解析模式，避免正文里的符号把消息弄坏。超过 Telegram 4096 字符上限的自动分成几条，按顺序发。
+- **格式：** 会话发来的正文按富文本消息（`sendRichMessage`，Bot API 10.1）发送，Markdown 原样交给 Telegram 渲染：标题、列表、表格、代码块、公式都能显示。Telegram 不肯渲染的（读不懂的 Markdown、拿不到的图片，返回 400 或 404）就那一段改按纯文本发，消息不会因为格式丢掉；其他错误照常重试。Reins 自己的提示（配对成功、不支持的消息类型）仍按纯文本发。超过 32768 字符上限的自动分成几条，按顺序发。
 - **附件（第 1.1 版）：** `reins send`/`reply` 的 `--attach FILE`（可重复，最多 10 个，每个 50 MB）。准入时先检查文件，再复制一份到 `link/attachments/<bridge>/out-<消息ID>/<序号>/`（同名文件互不覆盖），发出的就是发送那一刻的内容。只有附件、没有正文时，`--subject` 作为说明，否则不加说明。正文和每个文件各算一段，每发完一段就记进 outbox 记录；中途失败后重试只发剩下的段。10 MB 以内的 jpg/png/webp 用 `sendPhoto`，其他用 `sendDocument`；1024 字符以内的正文作为第一个文件的说明，更长的先单独发正文。`--attach` 只对 bridge 有效，发给会话或其他机器会被拒绝。附件按消息的保留期清理（按文件夹时间；守护进程停机超过整个保留期这种情况不另作处理）。
 - **状态：** Telegram 接受后记为 `published`，并记下它返回的 `message_id`，用于把你的回复接回对话。Telegram 没有已读回执，所以不会有 `acked`。
 - **失败：** 网络或代理问题会重试，退避方式和跨机器一样；令牌失效、被你在 Telegram 里屏蔽这类不会自己好的错误，消息记为 `failed`，原因写明。
@@ -139,7 +139,7 @@ bridge 和配对机器共用 `outbox/`、`inbound/`、`status/` 的目录规则�
 | B5 | 你在 Telegram 里回复机器人的一条消息 | 进入同一个对话，会话能 `reins reply` 接着回 |
 | B6 | 轮询进程在写完 inbound、推进 offset 之前崩溃 | 重启后这条消息恰好一条 |
 | B7 | 令牌失效、409 冲突、断网 | `reins bridge list` 和 `reins send` 说明原因和办法，恢复后自己继续 |
-| B8 | 超过 4096 字符的汇报 | 按顺序分成几条发出 |
+| B8 | 超过 32768 字符的汇报 | 按顺序分成几条发出 |
 | B9 | 令牌出现在任何日志、告警、环境变量里 | 一处都没有 |
 
 自动化测试用一个本机的假 Telegram API（只实现 `getMe`、`getWebhookInfo`、`getUpdates`、`sendMessage`），不连真实网络。最后用维护者的一个机器人实测 B1、B3、B4、B5 各一次。

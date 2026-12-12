@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Reports a session sends to Telegram now show their Markdown formatted: headings, lists, tables, code blocks and
+  formulas, instead of raw `#`, `**` and `|`. The bridge sends them as Telegram rich messages (Bot API 10.1), up to
+  32 768 characters each. Text Telegram will not render arrives as plain text as before. Reins' own notices in the
+  chat stay plain.
+
 ## 0.15.8 — 2026-12-12
 
 - An Antigravity session no longer stays locked after a headless resume. To deliver to a closed conversation, Reins

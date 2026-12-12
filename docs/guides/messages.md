@@ -229,7 +229,7 @@ reins bridge telegram --name sec --token-file ~/secrets/tg-bot --to secretary
 
 - 你在 Reins 里的地址是 `me@sec`（`--as` 可改名字），会话用 `reins send me@sec -m "..."` 给你发消息，用 `reins reply` 回复你发来的那条。
 - 你在 Telegram 里“回复”机器人的某条消息，就接在那条消息的对话后面。
-- 长消息自动分成几条。
+- 会话发来的 Markdown 在 Telegram 里按格式显示：标题、列表、表格、代码、公式都行；Telegram 渲染不了的改按纯文本送到。长消息自动分成几条。
 - **图片和文件：** 你发给机器人的照片和文件（最大 20 MB）保存到本机，消息里附上它们的路径，Agent 直接读取。会话用 `--attach` 发图片或文件给你（最大 50 MB，可重复写）：`reins send me@sec -m "今天的损失曲线" --attach plots/loss.png`，图片在 Telegram 里直接显示，其他按文件发送。语音、视频、贴纸暂不转发。`--attach` 只能发给机器人，会话之间请用 `--ref path:...`。附件和消息一起按保留期清理。
 - 一个机器人对应一个会话，想接几个会话就建几个机器人。同一个机器人同一时间只能有一个程序在收消息，所以交给 Reins 的机器人不要再同时给 Claude Code 的 Telegram 插件用。
 - 不想让它的消息拉起会话，加 `--wake never`。

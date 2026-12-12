@@ -1,7 +1,8 @@
 """The Telegram Bot API, the four calls a bridge needs (docs/design/bridges.md, section 9).
 
 Only outbound HTTPS: getMe and getWebhookInfo when pairing, long-polled getUpdates
-to receive, sendMessage to send. urllib takes the proxy from the environment, which
+to receive, sendRichMessage (agent text, as Markdown) and sendMessage (plain text) to
+send. urllib takes the proxy from the environment, which
 the tower fills from service-proxy.env. The token is part of every URL, so no text
 this module produces ever contains it.
 """
@@ -19,6 +20,8 @@ from typing import Optional, Sequence
 API_ENV = "REINS_TELEGRAM_API"  # another API base, for tests
 DEFAULT_API = "https://api.telegram.org"
 TEXT_LIMIT = 4096               # characters in one Telegram message
+RICH_LIMIT = 32768              # characters in one rich message (Bot API 10.1)
+UNRENDERED = (400, 404)         # a rich message Telegram would not take: its Markdown, or an API without the method
 CAPTION_LIMIT = 1024            # characters under a photo or file
 DOWNLOAD_LIMIT = 20 * 1024 * 1024   # bytes a bot may download (getFile)
 UPLOAD_LIMIT = 50 * 1024 * 1024     # bytes a bot may upload as a document
@@ -157,6 +160,29 @@ class Telegram:
             if reply_to is not None and number == 0:
                 params["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
             message = self.call("sendMessage", params)
+            if isinstance(message, dict) and isinstance(message.get("message_id"), int):
+                sent.append(int(message["message_id"]))
+        return sent
+
+    def send_markdown(self, chat: int, text: str, reply_to: Optional[int] = None) -> list[int]:
+        """Send an agent's ``text`` as a rich message, so its Markdown shows formatted; the message ids, in order.
+
+        A part Telegram refuses to render (Markdown it cannot read, an image it cannot fetch) goes as plain text
+        instead, so a message is never lost to its formatting.
+        """
+        sent: list[int] = []
+        for number, part in enumerate(split(text, RICH_LIMIT)):
+            reply = reply_to if number == 0 else None
+            params: dict[str, object] = {"chat_id": chat, "rich_message": {"markdown": part}}
+            if reply is not None:
+                params["reply_parameters"] = {"message_id": reply, "allow_sending_without_reply": True}
+            try:
+                message = self.call("sendRichMessage", params)
+            except TelegramError as exc:
+                if exc.status not in UNRENDERED:
+                    raise
+                sent += self.send(chat, part, reply)
+                continue
             if isinstance(message, dict) and isinstance(message.get("message_id"), int):
                 sent.append(int(message["message_id"]))
         return sent

@@ -35,7 +35,9 @@ reins: Antigravity live callback: run as a background command (do not wait for i
 
 守护进程**不会在对话被打开时恢复它**。窗口和 `agy -p` 都会对 `~/.gemini/antigravity-cli/presence/<对话 ID>.lock` 持有排他的 `flock`，进程退出时由操作系统释放；守护进程只在这个锁空闲时才恢复对话，所以不会与窗口同时写同一个对话。
 
-headless 恢复中的 `reins wait` 会立即返回：`agy -p` 要等后台命令结束才退出，下一个回调会在这一轮结束后再次恢复对话。
+headless 恢复中的 `reins wait` 会立即返回：`agy -p` 要等后台命令结束才退出，下一个回调会在这一轮结束后再次恢复对话。如果某个后台命令永远不结束，这次运行连同这个对话就会一直被占着，所以 ACK 之后五分钟它还在运行，Reins 就会结束它。
+
+在开着的窗口里，消息要靠后台的 `reins wait` 才能进来。如果某一轮在 agent 启动下一次等待之前就因错误结束（比如额度用完），窗口里就没有人在听，消息会一直等到它重新启动等待为止，`reins send` 会把这种情况告诉发送方。这时请让那个窗口里的 agent 重新在后台运行 `reins wait`。
 
 ## 消息
 

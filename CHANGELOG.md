@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.9 — 2026-12-12
 
 - Reports a session sends to Telegram now show their Markdown formatted: headings, lists, tables, code blocks and
   formulas, instead of raw `#`, `**` and `|`. The bridge sends them as Telegram rich messages (Bot API 10.1), up to

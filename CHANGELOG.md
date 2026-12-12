@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.8 — 2026-12-12
 
 - An Antigravity session no longer stays locked after a headless resume. To deliver to a closed conversation, Reins
   runs `agy -p` and keeps the conversation to that run until it exits, but `agy -p` exits only once its background

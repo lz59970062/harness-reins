@@ -1714,7 +1714,7 @@ sides, none goes unseen.</p>
 <ul>
 <li>You are <code>me@sec</code> in Reins (<code>--as</code> picks another name). The session writes to you with <code>reins send me@sec -m "..."</code> and answers what you sent with <code>reins reply</code>.</li>
 <li>Replying in Telegram to one of the bot's messages continues that message's thread.</li>
-<li>Long messages go in parts.</li>
+<li>Markdown in what the session sends shows formatted in Telegram: headings, lists, tables, code and formulas. Text Telegram cannot render arrives as plain text instead. Long messages go in parts.</li>
 <li><strong>Photos and files:</strong> what you send the bot (up to 20 MB) is saved on this machine and the message names its path, so the agent reads it directly. The session sends you a picture or a file with <code>--attach</code> (up to 50 MB, repeatable): <code>reins send me@sec -m "today's loss curve" --attach plots/loss.png</code>; pictures show in the chat, anything else goes as a file. Voice, video and stickers are not passed on yet. <code>--attach</code> reaches only a bot; between sessions use <code>--ref path:...</code>. Attachments are removed with their messages.</li>
 <li>One bot reaches one session; make one bot per session. Only one program at a time can receive a bot's messages, so do not also use a bot given to Reins with Claude Code's Telegram plugin.</li>
 <li>Add <code>--wake never</code> if its messages should not start a closed session.</li>

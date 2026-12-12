@@ -13,6 +13,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 from ..core import capabilities, records, targets
 from .. import __version__
 from ..harness.agy import adapter as agy_adapter
@@ -53,6 +54,11 @@ DEFAULT_MAX_RESUMES = 8
 PUBLISHED_ACK_TIMEOUT = 3600.0
 # Codex refuses a second writer for a thread whose original process still runs.
 CODEX_ACTIVE_WRITER = "already has an active writer"
+# `agy -p` exits only once its background commands end, and an agent can leave one that never does (a polling
+# loop, a timer). The worker holds the session's target lock until agy exits, so such a resume kept the session
+# locked for good: its window could not be opened and nothing else reached it. After the ACK (or a cancel) the
+# resume gets this long to finish, then it is ended.
+AGY_AFTER_ACK_SECONDS = 300.0
 
 
 @dataclass
@@ -972,13 +978,18 @@ def delivery_worker_main() -> int:
                         process = start_resume((), subprocess.DEVNULL if agy_resume else sys.stderr)
                         if pi_delivery is not None:
                             pi_delivery.monitor_owner(process)
-                        _, errors = process.communicate(input=agy_adapter.resume_input(prompt) if agy_resume else prompt,
-                                                        timeout=timeout)
-                        if errors:
-                            sys.stderr.write(errors)
-                        result = {"returncode": int(process.returncode)}
-                        if codex_resume and process.returncode != 0 and CODEX_ACTIVE_WRITER in (errors or ""):
-                            result = {"returncode": 123, "delivery_state": "waiting_for_idle"}
+                        if agy_resume:
+                            result = run_agy_resume(
+                                process, agy_adapter.resume_input(prompt), timeout,
+                                lambda: (Path(str(payload["ack_path"])).exists()
+                                         or Path(str(payload["canceled_path"])).exists()))
+                        else:
+                            _, errors = process.communicate(input=prompt, timeout=timeout)
+                            if errors:
+                                sys.stderr.write(errors)
+                            result = {"returncode": int(process.returncode)}
+                            if codex_resume and process.returncode != 0 and CODEX_ACTIVE_WRITER in (errors or ""):
+                                result = {"returncode": 123, "delivery_state": "waiting_for_idle"}
                 except _WindowOpened:
                     result = {"returncode": 123, "delivery_state": "waiting_for_window"}
                 except claude_stream.Stalled:
@@ -1028,6 +1039,33 @@ def delivery_worker_main() -> int:
     for signum, handler in previous.items():  # A worker run in-process (tests) leaves no handler behind.
         signal.signal(signum, handler)
     return 0
+
+
+def run_agy_resume(process: subprocess.Popen[str], message: str, timeout: float | None,
+                   handled: Callable[[], bool], *, grace: float = AGY_AFTER_ACK_SECONDS, poll: float = 1.0,
+                   now: Callable[[], float] = time.monotonic) -> dict[str, object]:
+    """Hand ``agy -p`` its message and wait for it, at most ``grace`` seconds after ``handled()`` turns true.
+
+    Raises subprocess.TimeoutExpired past ``timeout`` (None: no limit), as ``communicate`` would.
+    """
+    started = now()
+    handled_at: float | None = None
+    pending: str | None = message  # communicate keeps writing what is left; it takes the input only once.
+    while True:
+        try:
+            process.communicate(input=pending, timeout=poll)
+            return {"returncode": int(process.returncode)}
+        except subprocess.TimeoutExpired:
+            pending = None
+        if timeout and now() - started >= timeout:
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        if handled_at is None and handled():
+            handled_at = now()
+        if handled_at is not None and now() - handled_at >= grace:
+            print(f"reins: the Antigravity resume was still running {grace:g} s after its ACK, most likely kept "
+                  "alive by a background command; ending it so the session is free again", file=sys.stderr, flush=True)
+            terminate_process_group(process)
+            return {"returncode": 0, "ended_after_ack": True}
 
 
 def delivery_worker_command() -> list[str]:

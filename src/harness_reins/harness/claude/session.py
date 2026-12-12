@@ -862,6 +862,7 @@ def wait(args: argparse.Namespace) -> int:
     print(f"reins wait: watching {LIVE_WAIT_TITLES[agent]} session {session}",
           file=sys.stderr)
     held_since: float | None = None
+    window_missed = False
     try:
         while True:
             prompts = _claim_pending(root, agent, session, args.task)
@@ -896,9 +897,16 @@ def wait(args: argparse.Namespace) -> int:
                 return 3
             if window is not None and time.monotonic() - window_checked >= WAIT_WINDOW_CHECK_SECONDS:
                 window_checked = time.monotonic()
-                if _window_of(agent, session) is None:
+                if _window_of(agent, session) is not None:
+                    window_missed = False
+                elif not window_missed:
+                    # agy lets go of its presence lock for a moment when it reconnects: look once more. A wait
+                    # that leaves while its window is in fact open leaves that window with nobody listening.
+                    window_missed = True
+                else:
                     print(f"reins wait: the {LIVE_WAIT_TITLES[agent]} window for session {session} has closed; "
-                          "the daemon delivers its callbacks from here", file=sys.stderr)
+                          "the daemon delivers its callbacks from here. If you are reading this in that window, it "
+                          "is still open: run `reins wait` in the background again", file=sys.stderr)
                     return 0
             time.sleep(max(0.05, args.poll_interval))
     except KeyboardInterrupt:

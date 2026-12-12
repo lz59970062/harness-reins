@@ -192,6 +192,35 @@ class AgyWindowTests(unittest.TestCase):
             self.assertEqual(live_session.wait(self.wait_args(task="task")), 0)
         self.assertIn("headless resume ends with its turn", errors.getvalue())
 
+    def test_a_sender_is_told_when_an_open_window_has_nobody_listening(self):
+        from harness_reins.commands import messages as message_commands
+        from harness_reins.store import link
+        link.save_session(self.root, {"schema": "reins.session/v1", "name": "lab", "harness": "agy",
+                                      "session": CONVERSATION, "cwd": self.home.name})
+        sent = [{"to": {"name": "lab"}}]
+        def note() -> str:
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                message_commands._warn_unattended(self.root, sent)
+            return errors.getvalue()
+        self.assertEqual(note(), "")  # Closed: a headless resume delivers it.
+        with window_holding(CONVERSATION, self.app_data):
+            self.assertIn("lab has its window open, but no `reins wait`", note())
+            watcher = live_session.register_live_watcher(CONVERSATION, agent="agy")
+            try:
+                self.assertEqual(note(), "")  # A wait runs in it: the message arrives.
+            finally:
+                live_session.release_live_watcher(watcher)
+            # A headless Reins run holds the presence lock too, and the message follows once it ends.
+            from harness_reins.store import records as queue_store
+            lock = delivery_engine.acquire_target_lock(
+                {"agent": "agy", "target": {"kind": "session", "session": CONVERSATION}}, blocking=False)
+            self.assertIsNotNone(lock)
+            try:
+                self.assertEqual(note(), "")
+            finally:
+                queue_store.release_owner_lock(lock, remove=False)
+
     def test_a_message_resumes_a_closed_conversation_and_waits_for_an_open_one(self):
         record = {"harness": "agy", "session": CONVERSATION, "route": {}}
         self.assertEqual(message_engine._default_wake(record), "resume")
@@ -199,6 +228,50 @@ class AgyWindowTests(unittest.TestCase):
         with window_holding(CONVERSATION, self.app_data):
             self.assertEqual(message_engine.arrival(record), "window")
         self.assertEqual(message_engine._callback_mode("agy", "never"), "manual")
+
+
+@unittest.skipIf(os.name == "nt", "process groups are POSIX")
+class AgyResumeBoundTests(unittest.TestCase):
+    """`agy -p` waits for its background commands; after the ACK a resume may run only so long."""
+
+    def start(self, script: str):
+        import subprocess
+        process = subprocess.Popen([sys.executable, "-c", script], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                   text=True, start_new_session=True)
+        self.addCleanup(lambda: process.poll() is None and process.kill())
+        return process
+
+    # Reads its message, then stays up like an agy run with a background command that never ends.
+    LINGERS = "import sys, time; sys.stdin.read(); time.sleep(60)"
+
+    def test_a_resume_still_running_after_its_ack_is_ended(self):
+        process = self.start(self.LINGERS)
+        acked = iter([False, False, True])
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            result = delivery_engine.run_agy_resume(process, "message\n", None, lambda: next(acked, True),
+                                                    grace=0.3, poll=0.05)
+        self.assertEqual(result, {"returncode": 0, "ended_after_ack": True})
+        self.assertIsNotNone(process.poll())
+        self.assertIn("after its ACK", errors.getvalue())
+
+    def test_a_message_larger_than_a_pipe_does_not_block_the_bound(self):
+        # Never reads its stdin, like an agy busy elsewhere: a plain write of this much would block for good.
+        process = self.start("import time; time.sleep(60)")
+        with contextlib.redirect_stderr(io.StringIO()):
+            result = delivery_engine.run_agy_resume(process, "x" * 1_000_000, None, lambda: True, grace=0.3, poll=0.05)
+        self.assertEqual(result, {"returncode": 0, "ended_after_ack": True})
+
+    def test_a_resume_that_ends_by_itself_keeps_its_exit_status(self):
+        process = self.start("import sys; sys.stdin.read(); sys.exit(3)")
+        result = delivery_engine.run_agy_resume(process, "message\n", None, lambda: True, grace=30, poll=0.05)
+        self.assertEqual(result, {"returncode": 3})
+
+    def test_without_an_ack_the_resume_is_left_to_work(self):
+        import subprocess
+        process = self.start(self.LINGERS)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            delivery_engine.run_agy_resume(process, "message\n", 0.5, lambda: False, grace=0.1, poll=0.05)
+        self.assertIsNone(process.poll())  # Only the resume limit, which the caller enforces, ends it.
 
 
 class AgyInstallTests(unittest.TestCase):

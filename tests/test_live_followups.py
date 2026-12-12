@@ -190,6 +190,22 @@ class OrphanWaiterTests(LiveCase):
         self.assertFalse(claude_session.live_watcher_is_held({"agent": "claude",
                                                              "target": {"kind": "session", "session": SESSION}}))
 
+    def test_a_window_missing_for_one_look_is_not_taken_for_closed(self) -> None:
+        # agy drops its presence lock for a moment when it reconnects; a wait that left then left nobody listening.
+        stderr = io.StringIO()
+        args = argparse.Namespace(queue_dir=str(self.root), session=SESSION, task=None, timeout=0.4,
+                                  poll_interval=0.02, agent="claude")
+        with mock.patch.object(claude_session, "WAIT_WINDOW_CHECK_SECONDS", 0.05), \
+                mock.patch.object(claude_session, "open_window", side_effect=[4242, None] + [4242] * 500), \
+                contextlib.redirect_stderr(stderr):
+            self.assertEqual(claude_session.wait(args), 3)
+        self.assertNotIn("has closed", stderr.getvalue())
+
+    def test_a_closed_window_tells_an_open_one_to_wait_again(self) -> None:
+        code, text = self.run_wait([4242])
+        self.assertEqual(code, 0)
+        self.assertIn("run `reins wait` in the background again", text)
+
     def test_a_wait_that_never_saw_its_window_keeps_waiting(self) -> None:
         stderr = io.StringIO()
         args = argparse.Namespace(queue_dir=str(self.root), session=SESSION, task=None, timeout=0.3,

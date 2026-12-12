@@ -231,11 +231,13 @@ def send(args: argparse.Namespace) -> int:
         print(json.dumps([messages.summary(queue, message) for message in sent], ensure_ascii=False, indent=2))
         _warn_unreachable(queue, sent)
         _warn_asking(queue, sent)
+        _warn_unattended(queue, sent)
         return 0
     for message in sent:
         _report(queue, message, args.json)
     _warn_unreachable(queue, sent)
     _warn_asking(queue, sent)
+    _warn_unattended(queue, sent)
     return 0
 
 
@@ -247,6 +249,31 @@ def _warn_asking(queue: Path, sent: Iterable[Mapping[str, object]]) -> None:
         text = asking.note(queue, name)
         if text:
             print(f"Note: {text}.", file=sys.stderr)
+
+
+def _warn_unattended(queue: Path, sent: Iterable[Mapping[str, object]]) -> None:
+    """Say when an agy session here has its window open but nothing in it listening, so the message just waits.
+
+    An agy turn that ends on an error (a used-up quota, say) can leave its window without its background
+    `reins wait`, and the daemon never resumes a session beside its open window.
+    """
+    from ..engine import delivery
+
+    for name in dict.fromkeys(str(item["to"]["name"]) for item in sent
+                              if not isinstance(item.get("sent"), dict) and isinstance(item.get("to"), dict)):
+        record = link.load_session(queue, name)
+        # Only agy: a Claude Code window's Reins hook is not counted as listening during a turn, yet delivers at
+        # its end, so the same reading would be wrong there.
+        if not record or record.get("harness") != "agy":
+            continue
+        if messages.arrival(record) != "window":
+            continue
+        # A headless run holds agy's presence lock too; the message follows once it ends, so that is no window.
+        if not delivery.target_lock_is_held({"agent": "agy",
+                                             "target": {"kind": "session", "session": str(record.get("session"))}}):
+            print(f"Note: {name} has its window open, but no `reins wait` is running in it, so this message waits "
+                  "until one starts there or the window closes. If the answer matters, tell your user.",
+                  file=sys.stderr)
 
 
 def _warn_unreachable(queue: Path, sent: Iterable[Mapping[str, object]]) -> None:

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- An Antigravity session no longer stays locked after a headless resume. To deliver to a closed conversation, Reins
+  runs `agy -p` and keeps the conversation to that run until it exits, but `agy -p` exits only once its background
+  commands end. One that never ended kept the conversation locked for good: its window would not open in `reins tui`
+  ("finishing a headless Reins turn") and every later message waited. Now a run still going five minutes after its
+  ACK is ended.
+- `reins wait` no longer leaves an open window because the window seemed gone for a moment. Antigravity lets go of
+  its presence lock briefly when it reconnects, and one look was enough for the wait to decide the window had
+  closed, leaving nobody listening while the daemon kept messages for the window. It now looks twice, and if it
+  still leaves, it tells an agent reading this in an open window to start the wait again.
+- `reins send` says when the recipient's Antigravity window is open but no `reins wait` is running in it, for
+  example after a turn ended on a used-up quota. The message then waits until a wait starts
+  there or the window closes.
+
 ## 0.15.7 — 2026-12-11
 
 - Messages and callbacks no longer get stuck at a Claude Code window after you interrupt a turn. Reins delivers to

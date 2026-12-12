@@ -42,7 +42,13 @@ The daemon **never resumes a conversation that is open**. A window and `agy -p` 
 resumes only while that lock is free, so it never writes to a conversation beside its window.
 
 Inside a headless resume `reins wait` returns at once: `agy -p` waits for its background commands before it exits,
-and the next callback resumes the conversation again after this turn.
+and the next callback resumes the conversation again after this turn. A background command that never ends would
+keep that run, and with it the conversation, busy for good, so five minutes after the ACK Reins ends a run that is
+still going.
+
+In an open window, the background `reins wait` is what lets messages in. If a turn ends on an error (a used-up quota,
+say) before the agent starts the next wait, nothing listens and messages wait until it does; `reins send` says so to
+the sender. Ask the agent in that window to run `reins wait` in the background again.
 
 ## Messages
 

@@ -1273,9 +1273,9 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#9-抽象以后接别的平台" class="md-nav__link">
+  <a href="#9-平台接口以后接别的平台" class="md-nav__link">
     <span class="md-ellipsis">
-      9. 抽象：以后接别的平台
+      9. 平台接口：以后接别的平台
     </span>
   </a>
   
@@ -1303,6 +1303,102 @@
   <a href="#12-已定事项" class="md-nav__link">
     <span class="md-ellipsis">
       12. 已定事项
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#13-群中转0160维护者已确认-2026-12-14" class="md-nav__link">
+    <span class="md-ellipsis">
+      13. 群中转（0.16.0，维护者已确认 2026-12-14）
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="13. 群中转（0.16.0，维护者已确认 2026-12-14）">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#131-接受群" class="md-nav__link">
+    <span class="md-ellipsis">
+      13.1 接受群
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#132-认识对方" class="md-nav__link">
+    <span class="md-ellipsis">
+      13.2 认识对方
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#133-群里认哪些消息" class="md-nav__link">
+    <span class="md-ellipsis">
+      13.3 群里认哪些消息
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#134-发送" class="md-nav__link">
+    <span class="md-ellipsis">
+      13.4 发送
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#135-安全" class="md-nav__link">
+    <span class="md-ellipsis">
+      13.5 安全
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#136-实现前先实测" class="md-nav__link">
+    <span class="md-ellipsis">
+      13.6 实现前先实测
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#137-验收" class="md-nav__link">
+    <span class="md-ellipsis">
+      13.7 验收
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#14-同一版里的其他改动0160" class="md-nav__link">
+    <span class="md-ellipsis">
+      14. 同一版里的其他改动（0.16.0）
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#15-话题对应会话0160维护者已确认-2026-12-14" class="md-nav__link">
+    <span class="md-ellipsis">
+      15. 话题对应会话（0.16.0，维护者已确认 2026-12-14）
     </span>
   </a>
   
@@ -1439,8 +1535,58 @@
 <li><strong>残余风险：</strong> 你的 Telegram 账号被盗，对方就能以你的身份给 Agent 发消息。这一点要在用户文档里写明；限额能止住刷屏，止不住冒充。</li>
 <li><strong>不监听端口：</strong> 只有出站 HTTPS。</li>
 </ul>
-<h2 id="9-抽象以后接别的平台">9. 抽象：以后接别的平台<a class="headerlink" href="#9-抽象以后接别的平台" title="Permanent link">&para;</a></h2>
-<p>轮询进程和导入逻辑只依赖一个很小的接口，第 1 版只有 Telegram 一个实现：</p>
+<h2 id="9-平台接口以后接别的平台">9. 平台接口：以后接别的平台<a class="headerlink" href="#9-平台接口以后接别的平台" title="Permanent link">&para;</a></h2>
+<p>Reins 自己的规则（配对、准入、路由、群中转、话题对应会话、送达标记、去重和限额）只写一次，放在 <code>bridge_sync</code> 和塔台里，只认下面这组平台无关的概念；Telegram 是第一个实现（<code>engine/telegram.py</code>）。以后接飞书、Slack、Discord、邮件，各写一个实现，规则不用改。</p>
+<p><strong>概念对照：</strong></p>
+<table>
+<thead>
+<tr>
+<th>Reins 的概念</th>
+<th>含义</th>
+<th>Telegram</th>
+<th>以后的例子</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>私聊（<code>private</code>）</td>
+<td>你和机器人一对一</td>
+<td>私聊</td>
+<td>Slack DM、飞书单聊</td>
+</tr>
+<tr>
+<td>房间（<code>room</code>）</td>
+<td>多人的聊天，第 13 节的中转发生在这里</td>
+<td>群、超级群</td>
+<td>Slack 频道、飞书群、Discord 服务器</td>
+</tr>
+<tr>
+<td>话题（<code>topic</code>）</td>
+<td>房间里的一条长期分支，第 15 节对应一个会话</td>
+<td>论坛话题（<code>message_thread_id</code>）</td>
+<td>Slack 频道或长期 thread、飞书话题、Discord 子频道</td>
+</tr>
+<tr>
+<td>指向某个机器人</td>
+<td>一条消息是发给哪个机器人的</td>
+<td><code>/m@机器人</code> 开头，或回复它的消息</td>
+<td>Slack <code>&lt;@U…&gt;</code> 提及、飞书 @</td>
+</tr>
+<tr>
+<td>送达标记（<code>mark</code>）</td>
+<td>消息已到会话</td>
+<td>👀 表情（<code>setMessageReaction</code>）</td>
+<td>Slack/飞书表情回应</td>
+</tr>
+<tr>
+<td>富文本</td>
+<td>Markdown 渲染</td>
+<td><code>sendRichMessage</code></td>
+<td>Slack mrkdwn、飞书卡片</td>
+</tr>
+</tbody>
+</table>
+<p><strong>接口：</strong> 每个平台实现一个类，<code>bridge_sync</code> 只调这些：</p>
 <table>
 <thead>
 <tr>
@@ -1450,24 +1596,51 @@
 </thead>
 <tbody>
 <tr>
-<td><code>check()</code></td>
-<td>令牌是否有效，返回机器人的名字（配对前和 <code>bridge list</code> 用）</td>
+<td><code>me()</code></td>
+<td>机器人的永久 ID 和用户名</td>
 </tr>
 <tr>
-<td><code>poll(offset, timeout)</code></td>
-<td>取新消息，返回消息列表和新的 offset</td>
+<td><code>events(cursor, timeout)</code></td>
+<td>取新事件，返回统一的事件列表和新的游标；平台的原始格式不出这一层</td>
 </tr>
 <tr>
-<td><code>send(chat, text, reply_to)</code></td>
-<td>发一条，返回平台的消息 ID</td>
+<td><code>send(room, text, reply_to, topic, rich)</code></td>
+<td>发一条（太长的自己分段），返回平台的消息 ID 列表；<code>rich</code> 时按 Markdown 渲染，平台不肯渲染就退回纯文本</td>
+</tr>
+<tr>
+<td><code>upload(room, path, caption, reply_to, topic)</code> / <code>download(ref, path)</code></td>
+<td>发、收文件</td>
+</tr>
+<tr>
+<td><code>mark(room, message_id)</code></td>
+<td>打送达标记；做不到就什么都不做，不算错</td>
+</tr>
+<tr>
+<td><code>address(bot)</code></td>
+<td>指向某个机器人的前缀，例如 Telegram 的 <code>/m@名字</code></td>
+</tr>
+<tr>
+<td><code>create_topic(room, title)</code></td>
+<td>建话题，返回话题 ID；平台没有话题时报“不支持”</td>
 </tr>
 <tr>
 <td><code>diagnose(error)</code></td>
 <td>把平台的错误翻译成原因和处理办法</td>
 </tr>
+<tr>
+<td><code>capabilities</code></td>
+<td>支持哪些：<code>rich</code>、<code>rooms</code>、<code>topics</code>、<code>mark</code></td>
+</tr>
 </tbody>
 </table>
-<p>飞书、Slack、邮件以后各写一个实现，配对、准入、投递、状态都不用改。</p>
+<p><strong>统一事件：</strong> <code>message</code>（房间、话题、发送者及其是否机器人、消息 ID、正文、回复的是哪条、是否指向本机器人、附件）、<code>joined</code>/<code>left</code>（本机器人被谁拉进或移出哪个房间）、<code>member_joined</code>（房间里新来了哪个机器人）、<code>moved</code>（房间换了 ID，例如 Telegram 的群升级）、<code>topic_closed</code>。</p>
+<p><strong>平台无关的约定：</strong></p>
+<ul>
+<li>平台 ID（房间、话题、消息、用户）在 Reins 里一律是不透明的值，只比较是否相等，不做运算。</li>
+<li>群中转的消息格式（第 13.4 节）是纯文本的头和尾，任何平台都能原样带过去；只有开头的指向前缀由 <code>address()</code> 决定。</li>
+<li>能力不够时规则自动退化：没有 <code>topics</code> 就不做第 15 节，会话照旧走私聊；没有 <code>mark</code> 就不打标记；没有 <code>rich</code> 就发纯文本。</li>
+<li>两台机器要用同一个平台的同一个房间中转；不做跨平台转发。</li>
+</ul>
 <h2 id="10-文件布局">10. 文件布局<a class="headerlink" href="#10-文件布局" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>~/.reins/link/
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>  bridges/&lt;名字&gt;.json        类型、令牌文件路径、绑定的会话、配对的 chat/user、offset、待用的配对码（0600）
@@ -1564,6 +1737,211 @@
 <td>3</td>
 <td>免打扰时段</td>
 <td>不做，以后也不加；需要时由会话自己判断时间</td>
+</tr>
+</tbody>
+</table>
+<h2 id="13-群中转0160维护者已确认-2026-12-14">13. 群中转（0.16.0，维护者已确认 2026-12-14）<a class="headerlink" href="#13-群中转0160维护者已确认-2026-12-14" title="Permanent link">&para;</a></h2>
+<p>两台机器之间没有配对（SSH 或共享目录），或者配对连不上时，<code>reins send 名字@机器</code> 改由本机的机器人发到一个 Telegram 群里，对方机器的机器人从群里收下，导入成一条普通 <code>[reins-msg]</code>。群里只有你本人和你的机器人。</p>
+<p><strong>你要做的只有两步（下面以 Telegram 为例，规则对所有平台相同，见第 9 节）：</strong></p>
+<ol>
+<li>在 BotFather 给每个机器人打开 Bot-to-Bot Communication Mode（群里至少一方打开即可，全开最省事）。</li>
+<li>你本人把这些机器人拉进同一个群。</li>
+</ol>
+<p><strong>包含：</strong></p>
+<ul>
+<li>自动接受你本人拉进的群；机器人之间自动互相认识（见“认识对方”）</li>
+<li><code>reins send</code>/<code>reins reply</code> 在没有配对或配对断开时走群；回复接在群里那条消息后面</li>
+<li>群里你本人的消息：和私聊一样送到这个机器人绑定的会话</li>
+<li>消息 ID 不变，同一条既走了配对又走了群时只算一条</li>
+<li>沿用 <code>hop</code>、每分钟限额和去重防止机器人互相回复停不下来（Telegram 也要求这几项：<a href="https://core.telegram.org/api/bots/bot-to-bot">https://core.telegram.org/api/bots/bot-to-bot</a>）</li>
+</ul>
+<p><strong>不包含：</strong></p>
+<ul>
+<li>本机会话之间的消息转发到群；群对应团队；群里发配对码（话题对应会话见第 15 节）</li>
+<li>经群发附件（<code>--attach</code>）：只走配对和私聊</li>
+<li>经群的回执：群里送出后状态停在 <code>published</code>，不会有 <code>acked</code></li>
+<li>一个群里有别人或别人的机器人：文档写明不支持</li>
+</ul>
+<h3 id="131-接受群">13.1 接受群<a class="headerlink" href="#131-接受群" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>getUpdates</code> 的 <code>allowed_updates</code> 加上 <code>my_chat_member</code>（现在只有 <code>message</code>）。机器人被拉进群时，如果拉它的人（<code>from.id</code>）就是私聊配对时记下的 <code>user</code>，就记下这个群；否则不理会，每个陌生群留一条告警。</li>
+<li>机器人被踢出群就忘掉它；群升级成超级群（<code>migrate_to_chat_id</code>）时换成新的群 ID。</li>
+<li>Telegram 只保留 24 小时内的更新：守护进程停了超过一天才拉进群的，要把机器人踢出去再拉一次。<code>reins bridge list</code> 列出每个机器人接受了哪些群、认识了哪些机器。</li>
+</ul>
+<h3 id="132-认识对方">13.2 认识对方<a class="headerlink" href="#132-认识对方" title="Permanent link">&para;</a></h3>
+<p>没有配对时，本机不知道“机器 B”对应群里哪个机器人，所以机器人进群后自动打个招呼，你不用做任何事：</p>
+<ul>
+<li>隐私模式下机器人也能收到群里的成员变动。某个机器人看到另一个机器人进了已接受的群，就发 <code>/m@对方机器人</code>，内容是自己的机器名（主机名）和节点 ID；对方直接回复这条，带上它自己的。两边各记下“机器名 → 机器人”。</li>
+<li>节点 ID 和某个已配对的机器相同，就用那个配对的别名，所以 <code>名字@hub</code> 在配对断开时也能走群。</li>
+<li>机器名和已有的配对别名或 bridge 名重名（但节点 ID 不同），不记，留一条告警。</li>
+<li>招呼也错过了（同样是一天以上的停机），把那个机器人踢出去再拉一次。</li>
+</ul>
+<h3 id="133-群里认哪些消息">13.3 群里认哪些消息<a class="headerlink" href="#133-群里认哪些消息" title="Permanent link">&para;</a></h3>
+<p>只有两种，其余照旧当陌生聊天处理：</p>
+<ol>
+<li>你本人（配对时的 <code>user</code>）在已接受的群里发的：按第 15 节送到话题对应的会话或秘书。不开话题的普通群里，机器人在隐私模式下只收得到指向它的（回复它发的消息或 <code>/命令@它</code>），和私聊一样送到绑定的会话。</li>
+<li>已认识的机器人发来、指向本机机器人的：以 <code>/m@本机机器人</code> 开头，或者直接回复本机机器人发过的消息。</li>
+</ol>
+<h3 id="134-发送">13.4 发送<a class="headerlink" href="#134-发送" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>走哪条路：</strong> 有配对、能连上，照旧走配对。没有配对，或者配对的发送方向已经连续失败 60 秒以上（<code>status/&lt;别名&gt;.json</code> 里的 <code>send_since</code>），就走群。已经在配对发件箱里等着的消息，配对失败超过 60 秒时也由塔台改走群；这时可能两边都送到了，接收方按 ID 去重。</li>
+<li><strong>用哪个机器人：</strong> 本机任何一个和对方机器人在同一个已接受群里的 bridge；有几个就用名字排序的第一个。都没有就照旧留在配对发件箱（没有配对时拒绝，说明要把两边的机器人拉进同一个群）。</li>
+<li><strong>格式：</strong> 先是 <code>/m@对方机器人</code>，然后是可读的寄件人、收件人、主题、正文，最后一行 <code>reins-relay {…}</code> 是机器读的：消息 ID、<code>hop</code>、对话 ID、寄件和收件节点。按纯文本发（<code>sendMessage</code>），保证原样到达；超过单条上限的，整段放进 <code>reins-relay.txt</code> 作为文件发，说明里是开头几行，对方下载后照样读。</li>
+<li><strong>接收：</strong> 对方导入成普通 <code>[reins-msg]</code>，消息 ID 不变，寄件方是 <code>会话名@机器</code>；去重用和配对相同的本地根（<code>sha256(寄件节点 + ":" + ID)</code>），所以配对恢复后又送一遍也只算一条。</li>
+<li><strong>回复：</strong> <code>reins reply</code> 回一条经群来的消息时，如果配对也不能用，就由本机机器人直接回复群里那条消息（同时以 <code>/m@</code> 开头）。</li>
+<li><strong>限额：</strong> 导入走和配对相同的准入，<code>hop</code>、对话每分钟、发送方每分钟、收发对每小时都照旧算，超出拒收并告警，不往群里回任何东西。另外每个机器人每分钟最多往一个群发 20 条，多的等下一分钟（招呼不算）。</li>
+</ul>
+<h3 id="135-安全">13.5 安全<a class="headerlink" href="#135-安全" title="Permanent link">&para;</a></h3>
+<ul>
+<li>群消息的可信度来自 Telegram：只接受你本人拉进的群、只认你本人和已认识的机器人。别人拉进来的机器人（成员变动里的 <code>from</code> 不是你）不打招呼、它的招呼也拒收；一个机器人第一次说的机器（节点 ID）不能再改；每个 bridge 最多记 50 台机器。但群消息没有配对密钥签名：能往群里加机器人的人，就能冒充一台机器（包括已配对、正在断线的那台），所以文档写明“群里只放你自己和你的机器人，只让管理员加成员”。</li>
+<li>群里的消息没有配对密钥签名，可信度和私聊的 Telegram 消息一样；残余风险也一样（Telegram 账号被盗）。</li>
+<li>机器人令牌照旧不进日志和告警。</li>
+</ul>
+<h3 id="136-实现前先实测">13.6 实现前先实测<a class="headerlink" href="#136-实现前先实测" title="Permanent link">&para;</a></h3>
+<ol>
+<li>开头是 <code>/m@对方机器人</code> 的纯文本消息，对方机器人能不能收到（<code>getUpdates</code> 里有没有、<code>bot_command</code> 实体在不在）。</li>
+<li>直接回复对方机器人的消息，对方能不能收到。</li>
+<li>隐私模式下，机器人能不能收到“另一个机器人进群”的成员变动。收不到，13.2 就改成：进群时向群里发一条不带 <code>@</code> 的 <code>/m</code> 招呼，并在文档里说明。</li>
+</ol>
+<p>实测用 @vid_segcommbot 和 @videocomminibot，两边都打开 Bot-to-Bot Communication Mode，拉进同一个群。</p>
+<h3 id="137-验收">13.7 验收<a class="headerlink" href="#137-验收" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>编号</th>
+<th>场景</th>
+<th>期望</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>G1</td>
+<td>你本人把机器人拉进群</td>
+<td>群被接受；别人拉的不接受，留告警</td>
+</tr>
+<tr>
+<td>G2</td>
+<td>两个机器人进同一个群</td>
+<td>互相认识，<code>reins bridge list</code> 能看到对方机器名</td>
+</tr>
+<tr>
+<td>G3</td>
+<td>两机没有配对，<code>reins send 名字@B</code></td>
+<td>B 的会话收到，寄件方 <code>会话名@A</code>，ID 不变</td>
+</tr>
+<tr>
+<td>G4</td>
+<td>配对断开 60 秒以上再 send</td>
+<td>走群；配对恢复后补送的那份只算一条</td>
+</tr>
+<tr>
+<td>G5</td>
+<td>B 的会话 <code>reins reply</code></td>
+<td>回复接在群里那条消息后面，A 收到同一个对话</td>
+</tr>
+<tr>
+<td>G6</td>
+<td>两个会话互相自动回复</td>
+<td>到 <code>hop</code> 或每分钟上限就停，告警，群里不再有消息</td>
+</tr>
+<tr>
+<td>G7</td>
+<td>群里陌生人、陌生机器人、没指向本机的消息</td>
+<td>一律不导入</td>
+</tr>
+<tr>
+<td>G8</td>
+<td>群升级成超级群、机器人被踢出</td>
+<td>换新 ID；被踢后忘掉这个群</td>
+</tr>
+</tbody>
+</table>
+<p>自动化测试扩展现有的假 Telegram API（加 <code>my_chat_member</code>、群消息、成员变动），不连真实网络；最后用上面两个机器人实测 G1–G5。</p>
+<h2 id="14-同一版里的其他改动0160">14. 同一版里的其他改动（0.16.0）<a class="headerlink" href="#14-同一版里的其他改动0160" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>送达标记：</strong> 你在 Telegram 发的消息送到会话（进了窗口或交给了会话）时，机器人给它点一个 👀（<code>setMessageReaction</code>）。只有这一个标记，不显示“正在输入”。点不上不重试，不影响投递。</li>
+<li><strong>守护进程日志：</strong> 目标结束后，绑定到它的任务回调每轮都被拒（<code>dispatch.py</code> 的 <code>goal X is not active</code>），守护进程每 2 秒重试一次、刷一行日志（两小时 8727 行）。改成：这类回调只记一次告警，不再重试；回调本身仍送到会话，只是不再计入那个已结束的目标。</li>
+<li><strong><code>reins status</code> 措辞：</strong> 不再对所有 Agent 都写“resumed Codex process still active”，改成按实际的 Agent 名字写。</li>
+</ul>
+<h2 id="15-话题对应会话0160维护者已确认-2026-12-14">15. 话题对应会话（0.16.0，维护者已确认 2026-12-14）<a class="headerlink" href="#15-话题对应会话0160维护者已确认-2026-12-14" title="Permanent link">&para;</a></h2>
+<p>用途：把一个开了话题（Topics）的 Telegram 超级群当总部，每个话题是一个部门（总办、科研、财务……），背后是一个会话。Reins 只管通信和调度：送到、叫醒、跨机器传。部门的具体工作由各会话用技能和脚本完成，不进 Reins。</p>
+<p><strong>你要做的：</strong> 每台机器一个机器人，设成群管理员并勾上“管理话题”。每个机器人一次。</p>
+<p><strong>规则：</strong></p>
+<ul>
+<li><strong>机器人：</strong> 每台机器一个，不再是每个会话一个（同一个令牌只能被一台机器拉取）。</li>
+<li><strong>绑定：</strong> 一个话题对应一个会话，一个会话最多一个话题；按话题编号（<code>message_thread_id</code>）记，话题改名不影响。没有 <code>/bind</code> 命令，绑定自动建立：</li>
+<li>会话第一次 <code>reins send me@&lt;bridge&gt;</code> 时还没有话题，Reins 用 <code>createForumTopic</code> 以会话名建一个，再把消息发进去。只有真跟你说话的会话才有话题。</li>
+<li>你自己建的话题，第一次在里面说话时消息先交给秘书，开头附上“未分配话题：#财务”和分配命令；秘书按你的安排运行 <code>reins bridge assign --topic=群:话题 会话</code> 分配，或者问你。分配只能给负责 General 的那台机器上的会话；要让别的机器的会话有话题，让它第一次 <code>reins send me@</code> 时自动建（你在 General 里跟秘书说，秘书用 <code>reins send 会话@机器</code> 转告）。</li>
+<li>每次分配后 Reins 在那个话题里发一条“此话题已交给 cfo（B 机器）”。分错了跟秘书说一句就能改。</li>
+<li><strong>路由：</strong> 已绑定的话题 → 对应会话，只认你本人发的；General → 秘书；会话的 <code>reins send me@</code> 发进它自己的话题，<code>reins reply</code> 回到原消息所在的地方（私聊、General 或话题）；秘书自己、shell 和没有论坛群的 bridge 照旧发私聊，现有私聊 bridge 不受影响。每个机器人只处理绑定给本机的话题，其余忽略。</li>
+<li><strong>同机部门之间：</strong> 照旧 <code>reins send</code>，不镜像到群里。</li>
+<li><strong>跨机器连不上：</strong> 走第 13 节的群中转。新消息发在 General（发送方不知道对方机器的话题），回复接在原消息所在的话题。</li>
+<li><strong>话题被关闭或删除：</strong> 那个会话改发到 General；关闭的话题重新打开后回到话题。机器人不是管理员、没有建话题的权限，或者群里发不出去（被移出没收到通知），就照旧发私聊，并留告警。</li>
+<li><strong>未分配的话题：</strong> 只有本机看到是你建的话题（成员 <code>forum_topic_created</code> 来自你）才交给秘书；本机没看到怎么建的话题可能属于别的机器，不理会（秘书仍可以用 <code>reins bridge assign</code> 分配）。</li>
+<li><code>reins bridge list</code> 显示每个话题对应哪个会话、在哪台机器上。</li>
+</ul>
+<p><strong>和第 13 节的关系：</strong></p>
+<ul>
+<li>只用群中转可以不设管理员；用话题就要设。管理员机器人默认能看到群里所有消息，但中转消息仍只认 <code>/m@本机机器人</code> 或回复本机消息，规则不变。</li>
+<li><strong>General 归谁：</strong> 几台机器的机器人都是管理员时，都能看到 General 里的消息。由最早接受这个群的机器负责 General（招呼里带着各自接受的时间）；其他机器的机器人不理会 General 里你的消息。一台机器只用一个机器人进同一个群，第二个 bridge 被拉进来时不接受，留告警。</li>
+<li>一台机器上现在可以有几个 bridge（几个机器人）。话题方案下一台机器只用一个机器人进总部群；其余 bridge 照旧只做私聊。</li>
+</ul>
+<p><strong>要先实测：</strong></p>
+<ol>
+<li><code>sendRichMessage</code> 支不支持 <code>message_thread_id</code>。不支持的话，富文本那段按 400 退回纯文本，仍发进话题。</li>
+<li>机器人当管理员后能不能看到话题里的普通消息。</li>
+<li><code>createForumTopic</code> 需要什么权限。</li>
+<li>话题被删除或关闭时 Telegram 返回什么错误。</li>
+</ol>
+<p><strong>验收：</strong></p>
+<table>
+<thead>
+<tr>
+<th>编号</th>
+<th>场景</th>
+<th>期望</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>T1</td>
+<td>会话第一次 <code>reins send me@&lt;bridge&gt;</code>，群开了话题</td>
+<td>以会话名建一个话题，消息发进去，话题里有“此话题已交给 …”</td>
+</tr>
+<tr>
+<td>T2</td>
+<td>你在已绑定的话题里发消息</td>
+<td>只送到对应会话；别人在话题里发的不导入</td>
+</tr>
+<tr>
+<td>T3</td>
+<td>你在 General 里发消息</td>
+<td>只送到负责 General 的那台机器的秘书</td>
+</tr>
+<tr>
+<td>T4</td>
+<td>你自己建的话题，第一次说话</td>
+<td>交给秘书，附“未分配话题：#名字”；秘书分配后话题里有提示</td>
+</tr>
+<tr>
+<td>T5</td>
+<td>秘书改分配</td>
+<td>旧会话不再收到这个话题，新会话收到</td>
+</tr>
+<tr>
+<td>T6</td>
+<td>话题被关闭或删除</td>
+<td>之后发到 General；重新打开后回到话题</td>
+</tr>
+<tr>
+<td>T7</td>
+<td>跨机器中转</td>
+<td>新消息发在 General；回复接在原消息所在的话题</td>
+</tr>
+<tr>
+<td>T8</td>
+<td>没开话题的会话 <code>reins send me@</code></td>
+<td>照旧发私聊</td>
 </tr>
 </tbody>
 </table>

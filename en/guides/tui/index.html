@@ -1496,8 +1496,9 @@ ever has one process, so nothing forks.</p>
 pane's title reads <code>&lt;harness&gt; &lt;id&gt; @address title</code>, such as <code>claude 08e8651e @lab motion plots</code>, the same names as
 the panel; the harness's own terminal title does not replace it, and a pane you rename gets its name back within 3
 seconds, since the panel finds a session's pane by that name. The panel
-keeps its width: the first pane takes the hint's place on the right, and later sessions, logs and terminals open
-below or to the right of the newest pane there (<code>d</code> switches which), instead of squeezing the panel.</p>
+keeps its width: the first pane takes the hint's place on the right, and with every later session, log or terminal
+the panes on the right are spread evenly again: up to three in one column (stacked) or one row (side by side; <code>d</code>
+switches which), four to eight in two. When a pane closes, the others even out too.</p>
 <h2 id="keys">Keys<a class="headerlink" href="#keys" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1525,7 +1526,7 @@ below or to the right of the newest pane there (<code>d</code> switches which), 
 </tr>
 <tr>
 <td><code>d</code></td>
-<td>Switch whether new panes open below or to the right; the footer shows which</td>
+<td>Switch whether the panes on the right stack or sit side by side; the footer shows which</td>
 </tr>
 <tr>
 <td><code>m</code></td>
@@ -1569,8 +1570,8 @@ the same.</p>
 </thead>
 <tbody>
 <tr>
-<td>Open below / Open to the right</td>
-<td>Open it there, without switching <code>d</code> first</td>
+<td>Open, stacked / Open, side by side</td>
+<td>Open it and stack the panes, or set them side by side, without switching <code>d</code> first</td>
 </tr>
 <tr>
 <td>Fork into a new session</td>
@@ -1658,7 +1659,7 @@ clipboard") or Ghostty.</p>
 <li><strong>The terminal's own selection</strong> works everywhere, the panel included: hold <code>Shift</code> while you drag in Windows
   Terminal and most Linux terminals, hold ⌥ in iTerm2, or press ⌘R first in macOS Terminal. Then copy as you
   normally would; in Windows Terminal, <code>Ctrl+C</code> with a selection only copies. It ignores pane borders and picks up
-  the next pane's text too, so press <code>Alt+f</code> to fullscreen the pane first.</li>
+  the next pane's text too, so press <code>Alt+z</code> to fullscreen the pane first.</li>
 <li><strong>If a paste comes out empty after letting go</strong>, the terminal does not let programs write the clipboard (OSC 52),
   as in macOS Terminal. Use the terminal's own selection instead.</li>
 </ul>
@@ -1675,8 +1676,13 @@ the terminal. Clicking a pane and scrolling with the wheel work too.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>Alt+←/→/↑/↓</code></td>
+<td><code>Alt+←/→/↑/↓</code> (or <code>Alt+h/l/k/j</code>)</td>
 <td>Move between panes</td>
+<td></td>
+</tr>
+<tr>
+<td><code>Alt+Shift+←/→/↑/↓</code> (or <code>Alt+Shift+h/l/k/j</code>)</td>
+<td>Swap the focused pane with the one on that side</td>
 <td></td>
 </tr>
 <tr>
@@ -1685,7 +1691,7 @@ the terminal. Clicking a pane and scrolling with the wheel work too.</p>
 <td>Claude Code and Codex keep running in the background; a Pi session ends</td>
 </tr>
 <tr>
-<td><code>Alt+f</code></td>
+<td><code>Alt+z</code></td>
 <td>Fullscreen the focused pane, or back</td>
 <td></td>
 </tr>
@@ -1700,18 +1706,15 @@ the terminal. Clicking a pane and scrolling with the wheel work too.</p>
 <td>Open panes keep running and move to its right</td>
 </tr>
 <tr>
-<td><code>Alt+d</code></td>
-<td>Leave for now; run <code>reins tui</code> to come back</td>
-<td>Layout and panes stay</td>
-</tr>
-<tr>
 <td><code>Alt+q</code></td>
-<td>Asks first, with Detach preselected; choose Quit to end the whole screen</td>
-<td>When ended, Claude Code and Codex keep running in the background; Pi sessions and your own shells in it end</td>
+<td>Leave: it asks first with Detach preselected, so Enter leaves and <code>reins tui</code> comes back later; choose Quit to end the whole screen</td>
+<td>Leaving keeps the layout and panes. When ended, Claude Code and Codex keep running in the background; Pi sessions and your own shells in it end</td>
 </tr>
 </tbody>
 </table>
-<p><code>Ctrl+Q</code> in the panel also leaves: choose to leave for now (as <code>Alt+d</code>) or end the whole screen (as <code>Alt+q</code>).</p>
+<p><code>Ctrl+Q</code> in the panel also leaves or ends it.</p>
+<p><code>Alt+f</code>, <code>Alt+b</code> and <code>Alt+d</code> are left alone: in a shell and in Claude Code they move a word forward, a word back and
+delete a word, which a Mac with Option as Alt sends often.</p>
 <p>A Claude Code session that waits on a permission prompt, a question or another dialog keeps waiting after its pane
 closes, and until someone answers, its messages and callbacks queue up behind it. The panel marks such a session
 <strong>needs you</strong>: open it, answer, and what queued arrives.</p>
@@ -1720,7 +1723,12 @@ key works:</p>
 <ul>
 <li>macOS Terminal: Settings &gt; Profiles &gt; Keyboard &gt; "Use Option as Meta key".</li>
 <li>iTerm2: Settings &gt; Profiles &gt; Keys &gt; Left Option key: <code>Esc+</code>.</li>
+<li>Ghostty: <code>macos-option-as-alt = left</code> in its config file.</li>
+<li>WezTerm: <code>config.send_composed_key_when_left_alt_is_pressed = false</code>.</li>
+<li>Alacritty: <code>option_as_alt = "OnlyLeft"</code> under <code>[window]</code>.</li>
+<li>Kitty: <code>macos_option_as_alt left</code>.</li>
 </ul>
+<p>Each of these changes only the left Option key; the right one still types characters such as <code>é</code> and <code>ü</code>.</p>
 <p>Until then, use <code>Ctrl+Q</code> in the panel to leave or end the screen.</p>
 <p>If the panel's pane gets closed, press <code>Alt+r</code>: the panel opens again on the left, and the sessions, shells and Pi
 sessions already open keep running and are rearranged to its right. Run inside the screen, <code>reins tui</code> says that you

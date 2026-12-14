@@ -782,6 +782,21 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="从 Telegram">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#群总部和部门" class="md-nav__link">
+    <span class="md-ellipsis">
+      群：总部和部门
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1420,6 +1435,21 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="从 Telegram">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#群总部和部门" class="md-nav__link">
+    <span class="md-ellipsis">
+      群：总部和部门
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1695,8 +1725,25 @@
 <li>一个机器人对应一个会话，想接几个会话就建几个机器人。同一个机器人同一时间只能有一个程序在收消息，所以交给 Reins 的机器人不要再同时给 Claude Code 的 Telegram 插件用。</li>
 <li>不想让它的消息拉起会话，加 <code>--wake never</code>。</li>
 <li><code>reins bridge list</code> 显示每个机器人、绑定的会话和连接状态；连不上时说明原因（令牌失效、被别的程序占着、网络或代理）。<code>reins bridge remove sec</code> 删除。</li>
-<li>这台机器访问 Telegram 要代理时，Reins 后台服务用 <code>service-proxy.env</code> 里配的代理。</li>
+<li>
+<p>这台机器访问 Telegram 要代理时，Reins 后台服务用 <code>service-proxy.env</code> 里配的代理。</p>
+</li>
+<li>
+<p>你发的消息送到会话（进了窗口或交给了会话）时，机器人给它点一个 👀。</p>
+</li>
 </ul>
+<h3 id="群总部和部门">群：总部和部门<a class="headerlink" href="#群总部和部门" title="Permanent link">&para;</a></h3>
+<p>把机器人拉进一个 Telegram 群，几台机器、几个会话就都在一个地方：</p>
+<ul>
+<li><strong>机器之间传消息。</strong> 两台机器没有配对（SSH 或共享目录），或者配对连不上一分钟以上，<code>reins send 名字@机器</code> 就由本机的机器人发到群里，对方机器的机器人收下，照常送到会话；回复也走群。同一条消息两边都送到时只算一条，<code>hop</code> 和频率上限照样生效。</li>
+<li><strong>一个话题一个部门。</strong> 群开了话题（Topics）的话，每个会话第一次 <code>reins send me@sec</code> 时自动有一个以它命名的话题，之后它的汇报都发在那里，你在话题里说的话也只送到它。General 里的话送到秘书（bridge 的 <code>--to</code> 会话）。你自己建的话题，第一次说话时先交给秘书，由秘书用 <code>reins bridge assign</code> 分给某个会话。话题关闭期间，那个会话改发到 General，重新打开后回到话题。机器人不是管理员、或者没有建话题的权限时，汇报照旧发私聊。</li>
+</ul>
+<p>你要做的：</p>
+<ol>
+<li>在 BotFather 里给每个机器人打开 Bot-to-Bot Communication Mode。</li>
+<li>你本人把机器人拉进同一个群。要用话题，先在群设置里打开话题，再把机器人设成管理员并勾上“管理话题”（话题打开前 Telegram 不显示这个开关）。</li>
+</ol>
+<p>机器人只认你本人拉它进的群，群里只认你本人和打过招呼的机器人（进群时自动打招呼；别人拉进来的机器人不理会）。群里的消息没有配对密钥签名，能往群里加机器人的人就能冒充你的一台机器，所以群里只放你自己和你的机器人，并且只让管理员加成员。一台机器用一个机器人进群。机器人停机超过一天才被拉进群的，要把它移出再拉一次。<code>reins bridge list</code> 列出每个群、认识的机器和话题归属。</p>
 <p>你的 Telegram 账号如果被盗，对方就能以你的身份给 Agent 发消息；Agent 能做什么仍由它自己会话的权限决定。</p>
 <h2 id="安全">安全<a class="headerlink" href="#安全" title="Permanent link">&para;</a></h2>
 <p><strong>消息正文不原样等于你的指令。</strong> 正文放在单独的文件里，并标明由其他 Agent 或脚本写成。符合你交给它的、本项目里的工作的要求（搭档请它审查、重跑、修共享代码里的问题），Agent 直接做；超出这个范围的先问你：项目以外的工作、删除不是它创建的东西、花钱或大量算力、对外发布、凭据或权限设置。消息从不扩大会话的权限。唯一的例外是你自己配对的 Telegram 聊天：从那里来的消息标明是你写的，Agent 把其中的要求和同意当作你在终端里说的。Harness 自己拦下的操作（比如 Claude Code 自动模式的安全检查）仍然要你到终端，或者加一条允许规则。主题和名字都经过校验，正文无法冒充 Reins 或伪造 ACK 命令。</p>

@@ -782,6 +782,21 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="From Telegram">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#groups-headquarters-and-departments" class="md-nav__link">
+    <span class="md-ellipsis">
+      Groups: headquarters and departments
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1420,6 +1435,21 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="From Telegram">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#groups-headquarters-and-departments" class="md-nav__link">
+    <span class="md-ellipsis">
+      Groups: headquarters and departments
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1719,8 +1749,26 @@ sides, none goes unseen.</p>
 <li>One bot reaches one session; make one bot per session. Only one program at a time can receive a bot's messages, so do not also use a bot given to Reins with Claude Code's Telegram plugin.</li>
 <li>Add <code>--wake never</code> if its messages should not start a closed session.</li>
 <li><code>reins bridge list</code> shows each bot, its session and its connection; when it cannot get through it says why (token not valid, another program receiving, network or proxy). <code>reins bridge remove sec</code> removes it.</li>
-<li>If this machine needs a proxy for Telegram, the Reins service uses the one in <code>service-proxy.env</code>.</li>
+<li>
+<p>If this machine needs a proxy for Telegram, the Reins service uses the one in <code>service-proxy.env</code>.</p>
+</li>
+<li>
+<p>When your message reaches the session (shown in its window or handed to it), the bot puts 👀 on it.</p>
+</li>
 </ul>
+<h3 id="groups-headquarters-and-departments">Groups: headquarters and departments<a class="headerlink" href="#groups-headquarters-and-departments" title="Permanent link">&para;</a></h3>
+<p>Add the bots to one Telegram group and every machine and session is in one place:</p>
+<ul>
+<li><strong>Messages between machines.</strong> When two machines are not paired (SSH or a shared folder), or their pairing has failed for over a minute, <code>reins send NAME@MACHINE</code> goes through the group: this machine's bot posts it, the other machine's bot takes it and delivers it as usual, and replies come back the same way. A message that arrives both ways counts once; <code>hop</code> and the rate limits apply as always.</li>
+<li><strong>One topic per department.</strong> In a group with Topics, each session gets a topic named after it the first time it runs <code>reins send me@sec</code>; its reports go there, and what you write in that topic reaches only that session. What you write in General reaches the secretary (the bridge's <code>--to</code> session). A topic you make yourself goes to the secretary the first time you write in it, and the secretary gives it to a session with <code>reins bridge assign</code>. While a topic is closed its session writes in General, and back in the topic once it reopens. A bot that is not an admin, or may not make topics, sends the reports privately as before.</li>
+</ul>
+<p>What you do:</p>
+<ol>
+<li>In BotFather, turn on Bot-to-Bot Communication Mode for each bot.</li>
+<li>Add the bots to the same group yourself. For topics, turn on Topics in the group settings first, then make the
+   bots admins with "Manage Topics" (Telegram shows that switch only once Topics is on).</li>
+</ol>
+<p>A bot uses only groups you added it to, and in them listens only to you and to bots it has greeted (greetings happen by themselves when a bot joins; a bot someone else added is ignored). Group messages carry no pairing key, so anyone who can add a bot to the group could pass for one of your machines: keep only yourself and your bots there, and let only admins add members. Each machine joins with one bot. A bot added while its machine was off for more than a day must be removed and added again. <code>reins bridge list</code> shows each group, the machines met there and who has which topic.</p>
 <p>If your Telegram account were stolen, the thief could write to your agents as you; what an agent may do is still decided by its own session's permissions.</p>
 <h2 id="security">Security<a class="headerlink" href="#security" title="Permanent link">&para;</a></h2>
 <p><strong>Message text is not your instruction word for word.</strong> It is kept in a separate file and marked as written by another agent or a script. The agent does what fits the work you gave it in this project (a partner's review request, a rerun, a fix in shared code) and asks you before anything beyond it: work outside the project, deleting what it did not make, spending money or a lot of compute, publishing, credentials or permission settings. A message never widens a session's permissions. The one exception is your own paired Telegram chat: a message from it is marked as yours, and the agent treats its requests and approvals as typed at the terminal. An action the harness itself blocks (Claude Code's auto-mode check, say) still needs the terminal or an allow rule. Subjects and names are validated, and the text cannot pose as Reins or forge an ACK command.</p>

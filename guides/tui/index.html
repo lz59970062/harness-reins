@@ -1485,7 +1485,7 @@
 <li><strong>Goals</strong>：计划和进度。</li>
 <li><strong>Messages</strong>：会话之间的消息。</li>
 </ul>
-<p>右边的窗格由面板打开：会话窗格运行 <code>claude attach</code>、<code>codex resume --remote</code>、<code>reins pi</code> 或 <code>agy --resume</code>（见<a href="#codexpiantigravity-和-deepseek-harness">Codex、Pi、Antigravity 和 DeepSeek Harness</a>），日志窗格运行 <code>reins log</code>。会话窗格的标题是 <code>&lt;Harness&gt; &lt;ID&gt; @地址 会话标题</code>，例如 <code>claude 08e8651e @lab 运动图</code>，和面板里的名字对得上；Harness 自己设置的终端标题不会盖掉它。你手动改的窗格名会在 3 秒内被改回来，因为面板靠这个名字找到会话所在的窗格。面板宽度固定；第一个窗格占据右边的提示区，之后的会话、日志和终端开在右边最新那个窗格的下方或右边（按 <code>d</code> 切换），不会把面板越挤越窄。</p>
+<p>右边的窗格由面板打开：会话窗格运行 <code>claude attach</code>、<code>codex resume --remote</code>、<code>reins pi</code> 或 <code>agy --resume</code>（见<a href="#codexpiantigravity-和-deepseek-harness">Codex、Pi、Antigravity 和 DeepSeek Harness</a>），日志窗格运行 <code>reins log</code>。会话窗格的标题是 <code>&lt;Harness&gt; &lt;ID&gt; @地址 会话标题</code>，例如 <code>claude 08e8651e @lab 运动图</code>，和面板里的名字对得上；Harness 自己设置的终端标题不会盖掉它。你手动改的窗格名会在 3 秒内被改回来，因为面板靠这个名字找到会话所在的窗格。面板宽度固定；第一个窗格占据右边的提示区，之后每开一个会话、日志或终端，右边的窗格都会重新平均排开：三个以内排成一列（上下排）或一行（左右排，按 <code>d</code> 切换），四到八个排成两列或两行。关掉一个窗格，其余的也会重新排匀。</p>
 <h2 id="按键">按键<a class="headerlink" href="#按键" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1513,7 +1513,7 @@
 </tr>
 <tr>
 <td><code>d</code></td>
-<td>切换新窗格开在下方还是右边；底栏显示当前选择</td>
+<td>切换右边的窗格上下排还是左右排；底栏显示当前选择</td>
 </tr>
 <tr>
 <td><code>m</code></td>
@@ -1554,8 +1554,8 @@
 </thead>
 <tbody>
 <tr>
-<td>Open below / Open to the right</td>
-<td>在下方或右边打开，不用先按 <code>d</code> 切换</td>
+<td>Open, stacked / Open, side by side</td>
+<td>打开并把右边的窗格上下排或左右排，不用先按 <code>d</code> 切换</td>
 </tr>
 <tr>
 <td>Fork into a new session</td>
@@ -1618,7 +1618,7 @@
 <ul>
 <li><strong>直接拖选</strong>：Claude Code、Codex、Pi 和终端窗格里拖动鼠标就能选中，松开鼠标时已经复制好了，直接粘贴即可。<strong>不要再按 <code>Ctrl+C</code></strong>：这时它会发给窗格里的程序，Claude Code 和 Codex 把它当作取消（连按两次是退出），终端里是中断命令。</li>
 <li><strong>面板里的文字选不中</strong>：面板自己用鼠标点选会话。要会话的地址或 ID，用右键菜单里的 Copy 项（见上）。</li>
-<li><strong>用终端自己的选择</strong>：Windows Terminal 和大多数 Linux 终端按住 <code>Shift</code> 拖选，iTerm2 按住 ⌥ 拖选，macOS 自带的“终端”先按 ⌘R 关掉鼠标报告。这样哪里都能选，包括面板，然后按终端平常的方式复制（Windows Terminal 里有选区时按 <code>Ctrl+C</code> 只复制，不会发给程序）。它不认窗格边界，会连旁边窗格的字一起选进去，所以先按 <code>Alt+f</code> 把窗格全屏。</li>
+<li><strong>用终端自己的选择</strong>：Windows Terminal 和大多数 Linux 终端按住 <code>Shift</code> 拖选，iTerm2 按住 ⌥ 拖选，macOS 自带的“终端”先按 ⌘R 关掉鼠标报告。这样哪里都能选，包括面板，然后按终端平常的方式复制（Windows Terminal 里有选区时按 <code>Ctrl+C</code> 只复制，不会发给程序）。它不认窗格边界，会连旁边窗格的字一起选进去，所以先按 <code>Alt+z</code> 把窗格全屏。</li>
 <li><strong>松开后粘贴出来是空的</strong>：终端不允许程序写剪贴板（OSC 52），比如 macOS 自带的“终端”。改用上一条终端自己的选择。</li>
 </ul>
 <h2 id="窗格操作">窗格操作<a class="headerlink" href="#窗格操作" title="Permanent link">&para;</a></h2>
@@ -1633,8 +1633,13 @@
 </thead>
 <tbody>
 <tr>
-<td><code>Alt+←/→/↑/↓</code></td>
+<td><code>Alt+←/→/↑/↓</code>（或 <code>Alt+h/l/k/j</code>）</td>
 <td>在窗格之间移动</td>
+<td></td>
+</tr>
+<tr>
+<td><code>Alt+Shift+←/→/↑/↓</code>（或 <code>Alt+Shift+h/l/k/j</code>）</td>
+<td>把当前窗格和那一边的窗格对调</td>
 <td></td>
 </tr>
 <tr>
@@ -1643,7 +1648,7 @@
 <td>Claude Code 和 Codex 照常在后台运行；Pi 会话随之结束</td>
 </tr>
 <tr>
-<td><code>Alt+f</code></td>
+<td><code>Alt+z</code></td>
 <td>当前窗格全屏 / 还原</td>
 <td></td>
 </tr>
@@ -1658,25 +1663,26 @@
 <td>已开的窗格照常运行，只是挪到面板右边</td>
 </tr>
 <tr>
-<td><code>Alt+d</code></td>
-<td>暂时离开，以后运行 <code>reins tui</code> 回来</td>
-<td>布局和窗格都保留</td>
-</tr>
-<tr>
 <td><code>Alt+q</code></td>
-<td>先问一句，默认选中“暂时离开”（Detach）；选 Quit 才结束整个界面</td>
-<td>结束时 Claude Code 和 Codex 照常在后台运行；界面里的 Pi 会话和你开的终端随之结束</td>
+<td>离开：先问一句，默认选中“暂时离开”（Detach），按回车就离开，以后运行 <code>reins tui</code> 回来；选 Quit 才结束整个界面</td>
+<td>暂时离开时布局和窗格都保留。结束时 Claude Code 和 Codex 照常在后台运行；界面里的 Pi 会话和你开的终端随之结束</td>
 </tr>
 </tbody>
 </table>
-<p>在面板里按 <code>Ctrl+Q</code> 也能离开：可以选暂时离开（同 <code>Alt+d</code>），或结束整个界面（同 <code>Alt+q</code>）。</p>
+<p>在面板里按 <code>Ctrl+Q</code> 也能离开或结束。</p>
+<p><code>Alt+f</code>、<code>Alt+b</code>、<code>Alt+d</code> 不归界面用：在终端和 Claude Code 里它们是“前进一个词”“后退一个词”“删除一个词”，Mac 上把 Option 当 Alt 以后会经常按到。</p>
 <p>Claude Code 会话如果停在权限确认、提问或别的对话框上，关掉窗格后它仍然在等；没人回答之前，发给它的消息和回调都排在后面。面板会把这种会话标成 <strong>needs you</strong>：打开它、回答完，排着的内容就进去了。</p>
 <p><strong>Mac 上 Alt 就是 Option 键</strong>，但终端默认不把它当 Alt 发出去，<code>Alt</code> 键会全部失灵：</p>
 <ul>
 <li>macOS 自带的“终端”：设置 → 描述文件 → 键盘，勾选“将 Option 键用作 Meta 键”。</li>
 <li>iTerm2：Settings → Profiles → Keys，把 Left Option key 设成 <code>Esc+</code>。</li>
+<li>Ghostty：配置文件里加 <code>macos-option-as-alt = left</code>。</li>
+<li>WezTerm：<code>config.send_composed_key_when_left_alt_is_pressed = false</code>。</li>
+<li>Alacritty：<code>[window]</code> 下加 <code>option_as_alt = "OnlyLeft"</code>。</li>
+<li>Kitty：<code>macos_option_as_alt left</code>。</li>
 </ul>
-<p>没改之前，用面板里的 <code>Ctrl+Q</code> 离开或结束。</p>
+<p>这些写法都只改左边的 Option，右边的 Option 照常输入 <code>é</code>、<code>ü</code> 这类字符。
+没改之前，用面板里的 <code>Ctrl+Q</code> 离开或结束。</p>
 <p>要停止某个会话，在面板里选中它按 <code>s</code>：进程停止，对话保留。</p>
 <p>面板窗格被关掉了也没关系：按 <code>Alt+r</code>，面板会在左边重新打开，已经开着的会话、终端和 Pi 会话都不受影响，只是挪到面板右边重新排列。在界面里面的终端里运行 <code>reins tui</code>，它会告诉你已经在界面里了。</p>
 <h2 id="codexpiantigravity-和-deepseek-harness">Codex、Pi、Antigravity 和 DeepSeek Harness<a class="headerlink" href="#codexpiantigravity-和-deepseek-harness" title="Permanent link">&para;</a></h2>

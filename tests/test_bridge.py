@@ -29,7 +29,9 @@ class FakeTelegram:
         self.files = {}          # file_id -> (path, bytes, size reported by getFile)
         self.error = {}          # method -> (status, description)
         self.webhook = ""
-        self.next_update, self.next_message = 1, 500
+        self.gone_topics = set()  # topics deleted on Telegram's side
+        self.forums = set()       # groups with topics turned on
+        self.next_update, self.next_message, self.next_topic = 1, 500, 70
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -51,7 +53,7 @@ class FakeTelegram:
                 raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 if self.headers.get("Content-Type", "").startswith("multipart/form-data"):
                     body = {"multipart": raw}
-                    for name in ("chat_id", "caption", "reply_parameters"):
+                    for name in ("chat_id", "caption", "reply_parameters", "message_thread_id"):
                         marker = f'name="{name}"\r\n\r\n'.encode()
                         if marker in raw:
                             body[name] = raw.split(marker, 1)[1].split(b"\r\n", 1)[0].decode()
@@ -73,6 +75,17 @@ class FakeTelegram:
                 if method == "getFile":
                     path, _, size = fake.files[body["file_id"]]
                     return self.answer(200, {"ok": True, "result": {"file_path": path, "file_size": size}})
+                if str(body.get("message_thread_id")) in fake.gone_topics:
+                    return self.answer(400, {"ok": False, "error_code": 400,
+                                             "description": "Bad Request: message thread not found"})
+                if method == "setMessageReaction":
+                    fake.sent.append(dict(body, method=method, text=""))
+                    return self.answer(200, {"ok": True, "result": True})
+                if method == "createForumTopic":
+                    fake.next_topic += 1
+                    fake.sent.append(dict(body, method=method, text=""))
+                    return self.answer(200, {"ok": True, "result": {"message_thread_id": fake.next_topic,
+                                                                    "name": body["name"]}})
                 if method in ("sendMessage", "sendRichMessage", "sendPhoto", "sendDocument"):
                     fake.next_message += 1
                     text = (body["rich_message"]["markdown"] if method == "sendRichMessage"
@@ -115,6 +128,24 @@ class FakeTelegram:
             message["reply_to_message"] = {"message_id": reply_to}
         self.updates.append({"update_id": self.next_update, "message": message})
         self.next_update += 1
+        return message
+
+    def update(self, **fields):
+        """Any other update, as Telegram would send it."""
+        self.updates.append({"update_id": self.next_update, **fields})
+        self.next_update += 1
+
+    def room_message(self, text, *, room, user=USER, bot=False, username=None, topic=None, reply_to=None,
+                     reply_from=None, **extra):
+        message = {"message_id": 900 + self.next_update, "date": int(time.time()), "text": text,
+                   "chat": {"id": room, "type": "supergroup", "is_forum": room in self.forums},
+                   "from": {"id": user, "is_bot": bot, "username": username}, **extra}
+        if topic is not None:
+            message.update(message_thread_id=topic, is_topic_message=True)
+            message["reply_to_message"] = {"message_id": topic, "forum_topic_created": {"name": f"topic {topic}"}}
+        if reply_to is not None:
+            message["reply_to_message"] = {"message_id": reply_to, "from": {"id": reply_from or 42, "is_bot": True}}
+        self.update(message=message)
         return message
 
     def close(self):

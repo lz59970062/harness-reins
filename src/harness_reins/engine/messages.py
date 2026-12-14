@@ -29,7 +29,7 @@ from ..harness.claude.adapter import CLAUDE_PERMISSION_MODE_ENV
 from ..harness.pi import channel as pi_channel
 from ..store import layout, link
 from ..store import records as queue_store
-from . import dispatch, goals, joining, native_queue, peering, recovery, resume_environment, routes, team
+from . import dispatch, goals, joining, native_queue, peering, recovery, resume_environment, rooms, routes, team
 from . import tasks as managed_tasks
 
 EXPIRED_NOTE = "message expired before it was read"
@@ -37,6 +37,7 @@ MAINTAIN_INTERVAL = 30.0
 UNREAD_STATES = ("queued", "published", "failed", "unknown")
 _last_maintained = 0.0
 REPORT_INTERVAL = 3.0
+LINK_GRACE = 60.0  # seconds a pairing may fail to send before its messages go through a shared room (section 13.4)
 _last_reported = 0.0
 
 
@@ -229,8 +230,12 @@ def send(queue: Path, args: argparse.Namespace, to: str, *, subject: Optional[st
         raise rules.Refused("invalid_record", f"--attach reaches only a chat app bridge (NAME@BRIDGE), not {to}; "
                                               "between sessions, pass a file with --ref path:PATH. Nothing was sent.")
     if alias is not None:
+        peer = link.load_peer(queue, alias)
+        active = peer is not None and peer.get("state") == "active"
+        route = (_room_route(queue, alias, str(peer["node"]) if active else None)
+                 if not active or _link_down(queue, alias, time.time()) else None)
         return _send_remote(queue, args, name, alias, subject=subject, body=body, refs=refs, wake=wake,
-                            reply_to=reply_to, held=held)
+                            reply_to=reply_to, held=held, route=route)
     rules.validate_address(to)
     rules.validate_body(body)
     queue_store.ensure_daemon_dirs(queue)
@@ -392,19 +397,55 @@ def _active_peer(queue: Path, alias: str) -> dict[str, object]:
     peer = link.load_peer(queue, alias)
     if peer is None or peer.get("state") != "active":
         known = ", ".join(sorted(str(item["alias"]) for item in link.peers(queue) if item.get("state") == "active"))
-        raise rules.Refused("unknown_peer", f"no machine is paired as {alias}; nothing was sent. Paired: "
-                                            f"{known or 'none'}. Pair one with: reins link connect HOST")
+        raise rules.Refused("unknown_peer", f"no machine is paired as {alias}, and none by that name was met in a "
+                                            f"Telegram group; nothing was sent. Paired: {known or 'none'}. Pair one "
+                                            "with reins link connect HOST, or add both machines' bots to one group")
     return peer
+
+
+def _link_down(queue: Path, alias: str, now: float) -> bool:
+    """Whether the pairing with ``alias`` has failed to send for longer than LINK_GRACE."""
+    since = results.seconds(link.load_status(queue, alias).get("send_since"))
+    return since is not None and now - since >= LINK_GRACE
+
+
+def _room_route(queue: Path, alias: str, node: Optional[str]) -> Optional[dict[str, object]]:
+    """A shared room where this machine met a bot of the machine ``node`` (or, with no pairing, named ``alias``):
+    {bridge, room, bot, node}. None when there is none."""
+    for bridge in link.bridges(queue):
+        if bridge.get("chat") is None:
+            continue
+        state = link.load_rooms(queue, str(bridge["name"]))
+        for machine in state["machines"].values():
+            if (machine.get("node") == node if node is not None else machine.get("name") == alias) \
+                    and rooms._key(machine.get("room")) in state["rooms"]:
+                return {"bridge": str(bridge["name"]), "room": machine["room"], "bot": machine.get("bot"),
+                        "node": str(machine["node"])}
+    return None
+
+
+def _relay_wire(record: Mapping[str, object], alias: str, route: Mapping[str, object],
+                parent: Optional[Mapping[str, object]] = None) -> str:
+    """What _bridge-sync posts in the room for a message to ``alias``; a reply answers its parent's room message."""
+    message = {key: value for key, value in record.items() if key != "sent"}
+    local = (parent or {}).get("local") or {}
+    same_room = local.get("room") == route["room"] and local.get("room_message_id") is not None
+    return json.dumps({"id": record["id"], "kind": "relay", "room": route["room"], "to_bot": route["bot"],
+                       "topic": local.get("topic") if same_room else None,
+                       "reply_to": local.get("room_message_id") if same_room else None,
+                       "sender": f"{message['from'].get('name') or rules.SHELL_SENDER}@{linkwire.own_alias()}",
+                       "recipient": f"{message['to']['name']}@{alias}", "message": message}, ensure_ascii=False)
 
 
 def _send_remote(queue: Path, args: argparse.Namespace, name: str, alias: str, *, subject: Optional[str], body: str,
                  refs: list[dict[str, str]], wake: Optional[str], reply_to: Optional[str],
-                 held: bool = False) -> dict[str, object]:
+                 held: bool = False, route: Optional[Mapping[str, object]] = None) -> dict[str, object]:
+    """To a session on another machine: through the pairing, or, with ``route``, through a shared room."""
     rules.validate_body(body)
     queue_store.ensure_daemon_dirs(queue)
     guard = None if held else link.lock(queue)
     try:
-        peer = _active_peer(queue, alias)
+        peer = _active_peer(queue, alias) if route is None else {"node": route["node"]}
         sender_name, sender_harness = _sender(queue, args)
         remind = _expecting(args, sender_name)
         parent = None
@@ -431,12 +472,14 @@ def _send_remote(queue: Path, args: argparse.Namespace, name: str, alias: str, *
         sender = str(sender_name or rules.SHELL_SENDER)
         _admit_limits(queue, dict(message, to=dict(message["to"], name=label)), thread, rates, limits, now,
                       waits_here=False)
-        data = linkwire.encode(linkwire.wrap(peer, node, "message", message))
         _count(queue, thread, rates, sender, label, now)
         # The record holds its file until the outbox has it, so a crash between the two writes is repaired by
         # maintain(); writing the outbox file twice is harmless, the receiver takes a message once.
-        record = dict(message, sent={"peer": alias, "state": "queued", "at": now, "code": None, "reason": None,
-                                     "wire": data.decode("utf-8")})
+        record = dict(message, sent={"peer": alias, "state": "queued", "at": now, "code": None, "reason": None})
+        if route is None:
+            record["sent"]["wire"] = linkwire.encode(linkwire.wrap(peer, node, "message", message)).decode("utf-8")
+        else:
+            record["sent"].update(via=route["bridge"], wire=_relay_wire(record, alias, route, parent))
         if remind:  # kept here only: the other machine never sees it, the answer comes back to this one
             record["sent"]["remind"] = dict(remind, since=now, at=now + remind["after"])
         link.save_sent(queue, record)
@@ -533,8 +576,8 @@ def _send_bridge(queue: Path, args: argparse.Namespace, name: str, bridge_name: 
             copies.append(str(copy))
         message["attachments"] = [Path(item).name for item in copies]
         wire = json.dumps({"id": message["id"], "text": text, "attachments": copies,
-                           "reply_to": parent["local"].get("telegram_message_id") if parent else None},
-                          ensure_ascii=False)
+                           "reply_to": parent["local"].get("telegram_message_id") if parent else None,
+                           **_placement(queue, bridge, sender_name, parent)}, ensure_ascii=False)
         _count(queue, thread, rates, sender, label, now)
         record = dict(message, sent={"bridge": bridge_name, "state": "queued", "at": now, "code": None,
                                      "reason": None, "wire": wire})
@@ -548,8 +591,33 @@ def _send_bridge(queue: Path, args: argparse.Namespace, name: str, bridge_name: 
         queue_store.release_owner_lock(guard, remove=False)
 
 
+def _placement(queue: Path, bridge: Mapping[str, object], sender: Optional[str],
+               parent: Optional[Mapping[str, object]]) -> dict[str, object]:
+    """Where a message to the person goes (section 15): empty for the private chat, else a room and its topic.
+
+    A reply goes where its parent came from. A session other than the bridge's own writes in its topic of the
+    bridge's first forum room, which _bridge-sync makes when it has none yet; the bridge's own session, a shell
+    and a bridge without a forum room use the private chat.
+    """
+    if parent is not None:
+        local = parent["local"]
+        return {"room": local["room"], "topic": local.get("topic")} if local.get("room") is not None else {}
+    if not sender or sender == bridge.get("to"):
+        return {}
+    state = link.load_rooms(queue, str(bridge["name"]))
+    forums = sorted((room for room in state["rooms"].values() if room.get("forum") and room.get("admin")),
+                    key=lambda room: float(room.get("since") or 0))
+    if not forums:
+        return {}
+    room = forums[0]["id"]
+    for binding in state["topics"].values():
+        if binding.get("room") == room and binding.get("session") == sender:
+            return {"room": room, "topic": None if binding.get("closed") else binding.get("topic")}
+    return {"room": room, "topic": None, "create_topic": sender}
+
+
 def _admit_from_bridge(queue: Path, bridge: Mapping[str, object], incoming: Mapping[str, object]) -> None:
-    """Admit what the paired person wrote, for the bound session, exactly as `reins send` would."""
+    """Admit what the paired person wrote, for the bound session (or a topic's), exactly as `reins send` would."""
     name = str(bridge["name"])
     update = incoming.get("update_id")
     text = incoming.get("text")
@@ -565,17 +633,23 @@ def _admit_from_bridge(queue: Path, bridge: Mapping[str, object], incoming: Mapp
     try:
         if link.load_message(queue, local_id) is not None:
             return  # the same update again, after a crash before the offset moved
-        target = link.load_session(queue, str(bridge["to"]))
+        session = str(incoming.get("session") or bridge["to"])
+        target = link.load_session(queue, session)
         if target is None:
-            raise rules.Refused("unknown_name", f"the {name} bridge's session {bridge['to']} is not registered any more; "
-                                                f"run reins bridge telegram --name {name} --to <session> again")
-        parent_id = link.load_sent_map(queue, name).get(str(incoming.get("reply_to")))
+            raise rules.Refused("unknown_name", f"the {name} bridge's session {session} is not registered any more; "
+                                                f"run reins bridge telegram --name {name} --to <session> again"
+                                                if session == bridge["to"] else f"the topic's session {session} is "
+                                                "not registered any more")
+        room = incoming.get("room")
+        parent_id = link.load_sent_map(queue, name).get(_sent_key(room, incoming.get("reply_to")))
         parent = link.load_sent(queue, parent_id) if parent_id else None
         limits = link.limits(queue)
         now = time.time()
         sender = f"{bridge['as']}@{name}"
+        if isinstance(incoming.get("note"), str):  # a topic nobody has yet: said in the text, where it is read
+            text = f"[{incoming['note']}]\n{text}"
         message = rules.new_message(
-            node=link.node_id(queue), sender_name=str(bridge["as"]), sender_harness="telegram", to=str(bridge["to"]),
+            node=link.node_id(queue), sender_name=str(bridge["as"]), sender_harness="telegram", to=session,
             subject=rules.subject_from(text, sender), body=text[:rules.BODY_LIMIT],
             refs=[{"kind": "path", "path": str(item["path"])} for item in files], wake="resume",
             thread=parent["thread"] if parent else None, in_reply_to=parent["id"] if parent else None,
@@ -583,12 +657,36 @@ def _admit_from_bridge(queue: Path, bridge: Mapping[str, object], incoming: Mapp
         message["id"] = local_id
         wake = "never" if bridge.get("wake") == "never" else _default_wake(target)
         _admit(queue, message, target, wake=wake, sender=sender, limits=limits, now=now,
-               local={"bridge": name, "telegram_message_id": incoming.get("message_id")})
+               local={"bridge": name, "telegram_message_id": incoming.get("message_id"), "room": room,
+                      "topic": incoming.get("topic"), "mark": "due"})
     finally:
         queue_store.release_owner_lock(guard, remove=False)
 
 
+def _sent_key(room: object, message_id: object) -> str:
+    """A chat message's key in the sent map: message ids count per chat, so a room's carry the room."""
+    return str(message_id) if room is None else f"{room}:{message_id}"
+
+
 SENT_MAP_KEPT = 50000  # Telegram message ids remembered per bridge, so a reply to an old report keeps its thread
+
+
+def _admit_relay(queue: Path, bridge: Mapping[str, object], incoming: Mapping[str, object]) -> None:
+    """A message another machine's bot put in a shared room for this one (section 13)."""
+    node, message = incoming.get("node"), incoming.get("message")
+    if not isinstance(node, str) or not isinstance(message, dict):
+        raise rules.Refused("invalid_record", "a relayed message needs its machine and its record")
+    peer = next((item for item in link.peers(queue) if item.get("node") == node and item.get("state") == "active"), None)
+    if peer is None:
+        alias = rules.validate_name(incoming.get("machine"))
+        clash = link.load_peer(queue, alias) or link.load_bridge(queue, alias)
+        if clash is not None:
+            raise rules.Refused("identity_mismatch", f"a machine in the room calls itself {alias}, which is already "
+                                                     "the name of a pairing or bridge here")
+        peer = {"alias": alias, "node": node}
+    _admit_remote(queue, peer, _own_node(queue), message,
+                  relay={"via": str(bridge["name"]), "room": incoming.get("room"), "topic": incoming.get("topic"),
+                         "room_message_id": incoming.get("message_id")})
 
 
 def _bridge_receipt(queue: Path, bridge: Mapping[str, object], receipt: Mapping[str, object]) -> None:
@@ -599,7 +697,7 @@ def _bridge_receipt(queue: Path, bridge: Mapping[str, object], receipt: Mapping[
     guard = link.lock(queue)
     try:
         record = link.load_sent(queue, str(message_id))
-        if record is None or record["sent"].get("bridge") != name:
+        if record is None or (record["sent"].get("bridge") or record["sent"].get("via")) != name:
             return
         if record["sent"].get("state") == "queued":
             record["sent"].update(state=state, at=time.time(), code=_short(receipt.get("code"), 64),
@@ -608,7 +706,7 @@ def _bridge_receipt(queue: Path, bridge: Mapping[str, object], receipt: Mapping[
         ids = [item for item in receipt.get("telegram_ids") or [] if isinstance(item, int)]
         if ids:
             sent_map = link.load_sent_map(queue, name)
-            sent_map.update({str(item): str(message_id) for item in ids})
+            sent_map.update({_sent_key(receipt.get("room"), item): str(message_id) for item in ids})
             link.save_sent_map(queue, name, dict(list(sent_map.items())[-SENT_MAP_KEPT:]))
     finally:
         queue_store.release_owner_lock(guard, remove=False)
@@ -628,6 +726,8 @@ def import_bridges(queue: Path) -> None:
                     raise ValueError(f"it came through another bot than @{bridge.get('bot')}, which the bridge uses now")
                 if record.get("kind") == "message":
                     _admit_from_bridge(queue, bridge, record)
+                elif record.get("kind") == "relay":
+                    _admit_relay(queue, bridge, record)
                 elif record.get("kind") == "receipt":
                     _bridge_receipt(queue, bridge, record)
             except FileNotFoundError:
@@ -649,7 +749,7 @@ def import_bridges(queue: Path) -> None:
 def _write_outbox(queue: Path, record: dict[str, object]) -> None:
     """Put a sent message's file in its outbox, then drop the copy the record kept for that."""
     sent = record["sent"]
-    where = str(sent.get("peer") or sent.get("bridge"))
+    where = str(sent.get("via") or sent.get("peer") or sent.get("bridge"))
     link.spool_write(link.outbox(queue, where), f"{record['id']}.json", str(sent["wire"]).encode("utf-8"))
     sent.pop("wire", None)
     link.save_sent(queue, record)
@@ -699,8 +799,13 @@ def _checked_remote(peer: Mapping[str, object], node: str, message: Mapping[str,
     return dict(message)
 
 
-def _admit_remote(queue: Path, peer: Mapping[str, object], node: str, incoming: Mapping[str, object]) -> None:
-    """Admit one message from a paired machine, exactly as `reins send` would, or raise Refused."""
+def _admit_remote(queue: Path, peer: Mapping[str, object], node: str, incoming: Mapping[str, object],
+                  relay: Optional[Mapping[str, object]] = None) -> None:
+    """Admit one message from another machine, exactly as `reins send` would, or raise Refused.
+
+    ``relay``: it came through a shared room (where in the room, kept for a reply), not the pairing. The same
+    message may come both ways; whichever is first counts and the other is a repeat.
+    """
     message = _checked_remote(peer, node, incoming)
     alias = str(peer["alias"])
     origin_id = str(message["id"])
@@ -710,7 +815,7 @@ def _admit_remote(queue: Path, peer: Mapping[str, object], node: str, incoming: 
     try:
         existing = link.load_message(queue, local_id)
         if existing is not None:
-            if existing["local"].get("digest") == digest:
+            if relay is not None or existing["local"].get("via") or existing["local"].get("digest") == digest:
                 return  # a repeat: the forwarded receipt goes out again, nothing else happens
             raise rules.Refused("id_conflict", f"{origin_id} already arrived from {alias} with other content")
         name = str(message["to"]["name"])
@@ -740,7 +845,7 @@ def _admit_remote(queue: Path, peer: Mapping[str, object], node: str, incoming: 
                 note = f"messages from {alias} do not start a closed session here, so this one waits for it to open"
         # The limits count the machine, not the name it claims, so a peer cannot get around them by renaming.
         _admit(queue, message, target, wake=wake, sender=f"@{alias}", limits=limits, now=now, note=note,
-               local={"peer": alias, "digest": digest})
+               local={"peer": alias, "digest": digest, **(relay or {})})
         link.save_reported(queue, local_id, "forwarded")
     finally:
         queue_store.release_owner_lock(guard, remove=False)
@@ -866,6 +971,8 @@ def report(queue: Path, *, now: Optional[float] = None) -> None:
     if now is None and moment - _last_reported < REPORT_INTERVAL:
         return
     _last_reported = moment
+    if link.bridges(queue):
+        _marks(queue)
     paired = {str(peer["alias"]): peer for peer in link.peers(queue) if peer.get("state") == "active"}
     if not paired:
         return
@@ -1097,7 +1204,7 @@ def maintain(queue: Path, *, now: Optional[float] = None) -> None:
                 finally:
                     queue_store.release_owner_lock(guard, remove=False)
                 continue
-            waiting = link.outbox(queue, str(sent.get("peer") or sent.get("bridge"))) / f"{record['id']}.json"
+            waiting = link.outbox(queue, str(sent.get("via") or sent.get("peer") or sent.get("bridge"))) / f"{record['id']}.json"
             if sent.get("state") == "queued" and moment >= expires and waiting.exists():
                 # Still here, so it never reached the other machine. Once it has left, only receipts decide.
                 guard = link.lock(queue)
@@ -1113,11 +1220,68 @@ def maintain(queue: Path, *, now: Optional[float] = None) -> None:
                 link.remove_sent(queue, str(record["id"]))
         except (KeyError, TypeError, OSError, rules.Refused) as exc:
             print(f"reins: warning: could not maintain sent message {record.get('id')}: {exc}", file=sys.stderr)
+    _reroute(queue, moment)
     _prune_attachments(queue, moment, (limits["ttl_days"] + limits["retention_days"]) * 86400)
     _remind(queue, moment)
     for thread in link.all_threads(queue):
         if isinstance(thread.get("last_at"), (int, float)) and moment - thread["last_at"] >= limits["retention_days"] * 86400:
             link.remove_thread(queue, str(thread["id"]))
+
+
+def _reroute(queue: Path, moment: float) -> None:
+    """Messages waiting for a pairing that has failed for over LINK_GRACE go through a shared room instead.
+    If the pairing had already taken one, the other machine gets it twice and keeps one."""
+    for peer in link.peers(queue):
+        alias = str(peer["alias"])
+        if peer.get("state") != "active" or not _link_down(queue, alias, moment):
+            continue
+        waiting = [path for path in link.spool_files(link.outbox(queue, alias), 200) if rules.is_message_id(path.stem)]
+        route = _room_route(queue, alias, str(peer["node"])) if waiting else None
+        if route is None:
+            continue
+        guard = link.lock(queue)
+        try:
+            for path in waiting:
+                record = link.load_sent(queue, path.stem)
+                if record is None or record["sent"].get("state") != "queued" or record["sent"].get("via"):
+                    continue
+                parent = (link.load_message(queue, linkwire.local_root(str(peer["node"]), str(record["in_reply_to"])))
+                          if record.get("in_reply_to") else None)  # in_reply_to names the other machine's id
+                record["sent"].update(via=route["bridge"], wire=_relay_wire(record, alias, route, parent))
+                link.save_sent(queue, record)
+                _write_outbox(queue, record)
+                link.spool_remove(path)
+        finally:
+            queue_store.release_owner_lock(guard, remove=False)
+
+
+def _marks(queue: Path) -> None:
+    """👀 on each message from a chat app once it reached its session: shown in its window or handed to it."""
+    for message in link.all_messages(queue):
+        local = message["local"]
+        if local.get("mark") != "due":
+            continue
+        callback = str(local["callback"])
+        state = state_of(queue, message)
+        reached = state in ("published", "acked") or (
+            state == "queued" and layout.request_path(queue, "running", callback).exists())
+        if state == "queued" and not reached:
+            continue  # still on its way
+        guard = link.lock(queue)
+        try:
+            current = link.load_message(queue, str(message["id"]))
+            if current is None or current["local"].get("mark") != "due":
+                continue
+            bridge = link.load_bridge(queue, str(local.get("bridge")))
+            if reached and bridge is not None and local.get("telegram_message_id") is not None:
+                room = local.get("room") if local.get("room") is not None else bridge.get("chat")
+                link.spool_write(link.outbox(queue, str(bridge["name"])), f"k-{message['id']}.json",
+                                 json.dumps({"kind": "mark", "room": room,
+                                             "message_id": local["telegram_message_id"]}).encode("utf-8"))
+            current["local"]["mark"] = "done"
+            link.save_message(queue, current)
+        finally:
+            queue_store.release_owner_lock(guard, remove=False)
 
 
 def _expecting(args: argparse.Namespace, sender_name: Optional[str]) -> Optional[dict[str, float]]:

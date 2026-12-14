@@ -184,7 +184,11 @@ def status(args: argparse.Namespace) -> int:
         if request.get("delivery_state") == "queued_awaiting_ack":
             line += " | in the Codex queue; waiting for the thread to ACK"
         if state == "running" and layout.ack_path(root, request_id).exists():
-            line += " | acknowledged; resumed Codex process still active"
+            try:
+                agent = dispatch.agent_display_name(dispatch.request_agent(request))
+            except ValueError:
+                agent = "agent"
+            line += f" | acknowledged; resumed {agent} process still active"
         if state == "pending" and isinstance(request.get("live_delivered_at"), (int, float)):
             line += " | shown to its window; waiting for the ACK"
         error = request.get("last_error")

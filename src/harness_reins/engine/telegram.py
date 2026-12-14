@@ -1,8 +1,9 @@
-"""The Telegram Bot API, the four calls a bridge needs (docs/design/bridges.md, section 9).
+"""The Telegram Bot API: the first implementation of a bridge's platform (docs/design/bridges.md, section 9).
 
 Only outbound HTTPS: getMe and getWebhookInfo when pairing, long-polled getUpdates
-to receive, sendRichMessage (agent text, as Markdown) and sendMessage (plain text) to
-send. urllib takes the proxy from the environment, which
+to receive (turned into the events of ``chat``), sendRichMessage (agent text, as Markdown)
+and sendMessage (plain text) to send, setMessageReaction for the arrival mark and
+createForumTopic for topics. urllib takes the proxy from the environment, which
 the tower fills from service-proxy.env. The token is part of every URL, so no text
 this module produces ever contains it.
 """
@@ -16,6 +17,8 @@ import urllib.request
 import uuid
 from pathlib import Path
 from typing import Optional, Sequence
+
+from . import chat
 
 API_ENV = "REINS_TELEGRAM_API"  # another API base, for tests
 DEFAULT_API = "https://api.telegram.org"
@@ -32,20 +35,20 @@ SLACK = 20.0                    # seconds of network time on top of a call's own
 PERMANENT = (400, 401, 403, 404)
 
 
-class TelegramError(RuntimeError):
-    """A failed call: ``status`` is Telegram's error code, or None when it was not reached at all."""
+MARK = "\U0001F440"            # 👀: the message reached its session
+ADDRESS = "/m@"                 # a message for one bot in a group starts with /m@<its username>
 
-    def __init__(self, status: Optional[int], text: str) -> None:
-        super().__init__(text)
-        self.status = status
 
-    @property
-    def permanent(self) -> bool:
-        """Will not get better by retrying: a bad token, a blocked bot, a malformed request."""
-        return self.status in PERMANENT
+class TelegramError(chat.ChatError):
+    """A failed Telegram call: ``status`` is Telegram's error code, or None when it was not reached at all."""
+
+    PERMANENT = PERMANENT
 
 
 class Telegram:
+    capabilities = frozenset({chat.RICH, chat.ROOMS, chat.TOPICS, chat.MARK})
+    text_limit = TEXT_LIMIT
+
     def __init__(self, token: str) -> None:
         token = token.strip()
         if not re.fullmatch(r"[0-9]{3,20}:[A-Za-z0-9_-]{20,100}", token):
@@ -113,7 +116,8 @@ class Telegram:
         os.replace(temporary, destination)
         return len(data)
 
-    def upload(self, chat: int, path: Path, caption: str = "", reply_to: Optional[int] = None) -> int:
+    def upload(self, chat: int, path: Path, caption: str = "", reply_to: Optional[int] = None,
+               topic: Optional[int] = None) -> int:
         """Send one file, as a photo when it is a small enough image; its message id."""
         size = path.stat().st_size
         photo = path.suffix.lower() in PHOTO_SUFFIXES and size <= PHOTO_LIMIT
@@ -123,6 +127,8 @@ class Telegram:
             fields["caption"] = caption[:CAPTION_LIMIT]
         if reply_to is not None:
             fields["reply_parameters"] = json.dumps({"message_id": reply_to, "allow_sending_without_reply": True})
+        if topic is not None:
+            fields["message_thread_id"] = str(topic)
         boundary = uuid.uuid4().hex
         parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode("utf-8")
                  for name, value in fields.items()]
@@ -146,25 +152,28 @@ class Telegram:
         return str(info.get("url") or "") if isinstance(info, dict) else ""
 
     def poll(self, offset: Optional[int], timeout: int = POLL_TIMEOUT) -> list[dict[str, object]]:
-        params: dict[str, object] = {"timeout": timeout, "allowed_updates": ["message"]}
+        params: dict[str, object] = {"timeout": timeout, "allowed_updates": ["message", "my_chat_member"]}
         if offset is not None:
             params["offset"] = offset
         updates = self.call("getUpdates", params, wait=timeout)
         return [update for update in updates if isinstance(update, dict)] if isinstance(updates, list) else []
 
-    def send(self, chat: int, text: str, reply_to: Optional[int] = None) -> list[int]:
+    def send(self, chat: int, text: str, reply_to: Optional[int] = None, topic: Optional[int] = None) -> list[int]:
         """Send ``text`` as plain text, in parts when it is long; the message ids, in order."""
         sent: list[int] = []
         for number, part in enumerate(split(text)):
             params: dict[str, object] = {"chat_id": chat, "text": part}
             if reply_to is not None and number == 0:
                 params["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
+            if topic is not None:
+                params["message_thread_id"] = topic
             message = self.call("sendMessage", params)
             if isinstance(message, dict) and isinstance(message.get("message_id"), int):
                 sent.append(int(message["message_id"]))
         return sent
 
-    def send_markdown(self, chat: int, text: str, reply_to: Optional[int] = None) -> list[int]:
+    def send_markdown(self, chat: int, text: str, reply_to: Optional[int] = None,
+                      topic: Optional[int] = None) -> list[int]:
         """Send an agent's ``text`` as a rich message, so its Markdown shows formatted; the message ids, in order.
 
         A part Telegram refuses to render (Markdown it cannot read, an image it cannot fetch) goes as plain text
@@ -176,16 +185,125 @@ class Telegram:
             params: dict[str, object] = {"chat_id": chat, "rich_message": {"markdown": part}}
             if reply is not None:
                 params["reply_parameters"] = {"message_id": reply, "allow_sending_without_reply": True}
+            if topic is not None:
+                params["message_thread_id"] = topic
             try:
                 message = self.call("sendRichMessage", params)
             except TelegramError as exc:
                 if exc.status not in UNRENDERED:
                     raise
-                sent += self.send(chat, part, reply)
+                sent += self.send(chat, part, reply, topic)
                 continue
             if isinstance(message, dict) and isinstance(message.get("message_id"), int):
                 sent.append(int(message["message_id"]))
         return sent
+
+    def mark(self, chat: int, message: int) -> None:
+        """Put 👀 on a message; nothing when Telegram will not (an old message, a chat that allows no reactions)."""
+        try:
+            self.call("setMessageReaction", {"chat_id": chat, "message_id": message,
+                                             "reaction": [{"type": "emoji", "emoji": MARK}]})
+        except TelegramError:
+            pass
+
+    def address(self, bot: str) -> str:
+        return f"{ADDRESS}{bot}"
+
+    def create_topic(self, chat: int, title: str) -> int:
+        """Make a forum topic; its message_thread_id."""
+        topic = self.call("createForumTopic", {"chat_id": chat, "name": title[:128]})
+        if not isinstance(topic, dict) or not isinstance(topic.get("message_thread_id"), int):
+            raise TelegramError(None, "Telegram did not say which topic it made")
+        return int(topic["message_thread_id"])
+
+    def events(self, cursor: Optional[int], timeout: int = POLL_TIMEOUT,
+               me: Optional[tuple[str, str]] = None) -> tuple[list[dict[str, object]], Optional[int]]:
+        """getUpdates as ``chat`` events, and the cursor after them. ``me``: this bot's (id, username)."""
+        updates = self.poll(cursor, timeout)
+        ids = [int(update["update_id"]) for update in updates if isinstance(update.get("update_id"), int)]
+        return [item for update in updates for item in to_events(update, me)], (max(ids) + 1 if ids else cursor)
+
+
+def _room_kind(chat_record: dict) -> str:
+    return "private" if chat_record.get("type") == "private" else "room"
+
+
+def to_events(update: dict, me: Optional[tuple[str, str]] = None) -> list[dict[str, object]]:
+    """One Telegram update as zero or more ``chat`` events."""
+    number = update.get("update_id")
+    if not isinstance(number, int):
+        return []
+    own_id, own_name = me if me else ("", "")
+    member = update.get("my_chat_member")
+    if isinstance(member, dict):
+        room = member.get("chat") or {}
+        if room.get("type") == "private":
+            return []  # the person blocked or unblocked the bot: not a room
+        status = (member.get("new_chat_member") or {}).get("status")
+        by = (member.get("from") or {}).get("id")
+        if status in ("member", "administrator"):
+            return [chat.event(chat.JOINED, number, room=room.get("id"), by=by, title=room.get("title"),
+                               forum=bool(room.get("is_forum")), admin=status == "administrator")]
+        if status in ("left", "kicked"):
+            return [chat.event(chat.LEFT, number, room=room.get("id"), by=by)]
+        return []
+    message = update.get("message")
+    if not isinstance(message, dict):
+        return []
+    room = message.get("chat") or {}
+    sender = message.get("from") or {}
+    topic = message.get("message_thread_id") if message.get("is_topic_message") else None
+    if isinstance(message.get("migrate_to_chat_id"), int):
+        return [chat.event(chat.MOVED, number, room=room.get("id"), new_room=message["migrate_to_chat_id"])]
+    if isinstance(message.get("new_chat_members"), list):
+        bots = [{"id": item.get("id"), "name": item.get("username")} for item in message["new_chat_members"]
+                if isinstance(item, dict) and item.get("is_bot") and str(item.get("id")) != own_id]
+        return [chat.event(chat.MEMBER_JOINED, number, room=room.get("id"), bots=bots, by=sender.get("id"))] if bots else []
+    gone = message.get("left_chat_member")
+    if isinstance(gone, dict):
+        return ([chat.event(chat.MEMBER_LEFT, number, room=room.get("id"), bot=gone.get("id"))]
+                if gone.get("is_bot") and str(gone.get("id")) != own_id else [])
+    if isinstance(message.get("forum_topic_created"), dict):
+        return [chat.event(chat.TOPIC_CREATED, number, room=room.get("id"), topic=message.get("message_thread_id"),
+                           title=message["forum_topic_created"].get("name"), sender=sender.get("id"),
+                           sender_bot=bool(sender.get("is_bot")))]
+    if "forum_topic_closed" in message:
+        return [chat.event(chat.TOPIC_CLOSED, number, room=room.get("id"), topic=message.get("message_thread_id"))]
+    if "forum_topic_reopened" in message:
+        return [chat.event(chat.TOPIC_REOPENED, number, room=room.get("id"), topic=message.get("message_thread_id"))]
+    text = message.get("text") if isinstance(message.get("text"), str) else message.get("caption")
+    text = text if isinstance(text, str) else ""
+    reply = message.get("reply_to_message") if isinstance(message.get("reply_to_message"), dict) else None
+    # In a topic, a message that answers nothing is sent as a reply to the topic's first message: not a reply.
+    if reply is not None and topic is not None and reply.get("message_id") == topic:
+        topic_title = (reply.get("forum_topic_created") or {}).get("name")
+        reply = None
+    else:
+        topic_title = None
+    reply_sender = (reply.get("from") or {}).get("id") if reply else None
+    addressed = (reply_sender is not None and str(reply_sender) == own_id) or (
+        bool(own_name) and (text.split(maxsplit=1) or [""])[0].split("\n")[0].lower() == f"{ADDRESS}{own_name}".lower())
+    files = []
+    photos = message.get("photo")
+    if isinstance(photos, list) and photos and isinstance(photos[-1], dict):
+        files.append({"kind": "photo", "ref": photos[-1].get("file_id"), "size": photos[-1].get("file_size"),
+                      "name": "photo.jpg"})  # the largest size comes last
+    document = message.get("document")
+    if isinstance(document, dict):
+        files.append({"kind": "document", "ref": document.get("file_id"), "size": document.get("file_size"),
+                      "name": document.get("file_name")})
+    unsupported = not files and any(kind in message for kind in UNSUPPORTED_KINDS)
+    if not text.strip() and not files and not unsupported:
+        return []  # a service message (a pin, a new title, a renamed topic...): nothing anyone wrote
+    return [chat.event(chat.MESSAGE, number, room=room.get("id"), room_kind=_room_kind(room), topic=topic,
+                       forum=bool(room.get("is_forum")),
+                       topic_title=topic_title, sender=sender.get("id"), sender_bot=bool(sender.get("is_bot")),
+                       sender_name=sender.get("username"), message_id=message.get("message_id"), text=text,
+                       reply_to=reply.get("message_id") if reply else None, reply_to_sender=reply_sender,
+                       addressed=addressed, files=files, unsupported=unsupported, date=message.get("date"))]
+
+
+UNSUPPORTED_KINDS = ("voice", "video", "audio", "sticker", "animation", "video_note")
 
 
 def split(text: str, limit: int = TEXT_LIMIT) -> list[str]:

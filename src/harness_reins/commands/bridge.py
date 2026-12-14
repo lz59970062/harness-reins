@@ -96,7 +96,7 @@ def list_bridges(args: argparse.Namespace) -> int:
                      "wake": bridge.get("wake"), "running": bridge_sync.running(queue, name),
                      "waiting_to_send": len(link.spool_files(link.outbox(queue, name))),
                      "last_ok": max((str(v) for k, v in status.items() if k.endswith("_ok_at")), default=None),
-                     "problem": link_sync.problem(queue, name)})
+                     "problem": link_sync.problem(queue, name), **link.load_rooms(queue, name)})
     if args.json:
         print(json.dumps(rows, ensure_ascii=False, indent=2))
         return 0
@@ -113,6 +113,16 @@ def list_bridges(args: argparse.Namespace) -> int:
               f"{'are not' if row['wake'] == 'never' else 'are'} started by its messages")
         if row["problem"]:
             print(f"    NOT GETTING THROUGH: {row['problem']}")
+        for room in row["rooms"].values():
+            print(f"    group {room.get('title') or room.get('id')}{' (topics)' if room.get('forum') else ''}")
+            for machine in row["machines"].values():
+                if machine.get("room") == room.get("id"):
+                    print(f"      machine {machine.get('name')} through @{machine.get('bot')}")
+            for topic in row["topics"].values():
+                if topic.get("room") == room.get("id"):
+                    owner = (f"{topic['session']} here" if topic.get("session") else "another machine")
+                    print(f"      topic {topic.get('title') or topic.get('topic')} ({topic.get('topic')}) -> {owner}"
+                          f"{', closed' if topic.get('closed') else ''}")
     return 0
 
 
@@ -138,6 +148,59 @@ def remove(args: argparse.Namespace) -> int:
     return 0
 
 
+def assign(args: argparse.Namespace) -> int:
+    """Give a topic of a forum room to a session here (section 15); the secretary runs this when told to."""
+    from ..engine import bridge_sync, rooms
+    from ..store import link
+    from ..store import records as queue_store
+    from .messages import _refused
+    queue = _queue(args)
+    room_text, _, topic_text = args.topic.rpartition(":")
+    guard = link.lock(queue)
+    try:
+        if link.load_session(queue, args.session) is None:
+            raise Refused("unknown_name", f"no session is named {args.session} here; register it first")
+        found = []
+        for bridge in link.bridges(queue):
+            if args.bridge not in (None, bridge["name"]):
+                continue
+            state = link.load_rooms(queue, str(bridge["name"]))
+            for room in state["rooms"].values():
+                if room.get("forum") and (not room_text or str(room.get("id")) == room_text):
+                    found.append((str(bridge["name"]), state, room["id"]))
+        if len(found) != 1:
+            raise Refused("unknown_name", "no forum group with that topic reaches this machine" if not found else
+                                          "several forum groups reach this machine; give the topic as ROOM:TOPIC")
+        name, state, room = found[0]
+        if not rooms.owns_general(queue, name, room, link.node_id(queue)):
+            raise Refused("invalid_record", "another machine answers General in that group, so it gives out the "
+                                            "topics there; ask its secretary")
+        topic = next((value["topic"] for value in state["topics"].values()
+                      if value.get("room") == room and str(value.get("topic")) == topic_text), None)
+        if topic is None:
+            try:
+                topic = int(topic_text)
+            except ValueError:
+                raise Refused("invalid_record", f"{args.topic} is not a topic id") from None
+        key = rooms._key(room, topic)
+        if state["topics"].get(key, {}).get("elsewhere"):
+            raise Refused("invalid_record", "another machine's bot made that topic; assign it on that machine")
+        # A session has at most one topic: giving it this one takes away the one it had.
+        state["topics"] = {k: v for k, v in state["topics"].items() if v.get("session") != args.session or k == key}
+        title = state["topics"].get(key, {}).get("title")
+        state["topics"][key] = {"room": room, "topic": topic, "session": args.session, "title": title, "at": time.time()}
+        link.save_rooms(queue, name, state)
+        notice = bridge_sync.ANNOUNCE.format(session=args.session, machine=linkwire.own_alias())
+        link.spool_write(link.outbox(queue, name), f"k-topic-{time.time_ns()}.json",
+                         json.dumps({"kind": "notice", "room": room, "topic": topic, "text": notice}).encode("utf-8"))
+    except Refused as error:
+        return _refused(error)
+    finally:
+        queue_store.release_owner_lock(guard, remove=False)
+    print(f"Topic {topic} of the {name} bridge's group now reaches {args.session}; a note says so in the topic.")
+    return 0
+
+
 def sync(args: argparse.Namespace) -> int:
     from ..engine import bridge_sync
     return bridge_sync.run(_queue(args), args.bridge)
@@ -157,6 +220,11 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     list_parser = actions.add_parser("list", help="Bridges, their bots, sessions and whether messages get through")
     list_parser.add_argument("--json", action="store_true", help="Print JSON")
     list_parser.add_argument("--queue-dir", help="Wakeup queue directory")
+    assign_parser = actions.add_parser("assign", help="Give a topic of the group to a session here (the secretary's job)")
+    assign_parser.add_argument("--topic", required=True, help="The topic id, or ROOM:TOPIC, as the note about it says")
+    assign_parser.add_argument("session", help="The session that answers in that topic from now on")
+    assign_parser.add_argument("--bridge", help="The bridge whose group it is, when there are several")
+    assign_parser.add_argument("--queue-dir", help="Wakeup queue directory")
     remove_parser = actions.add_parser("remove", help="Remove a bridge")
     remove_parser.add_argument("name")
     remove_parser.add_argument("--queue-dir", help="Wakeup queue directory")
@@ -169,5 +237,6 @@ def dispatch(args: argparse.Namespace) -> int:
     if args.mode == "_bridge-sync":
         return sync(args)
     from .messages import _writes_state
-    command = {"telegram": _writes_state(telegram), "list": list_bridges, "remove": _writes_state(remove)}[args.bridge_action]
+    command = {"telegram": _writes_state(telegram), "list": list_bridges, "remove": _writes_state(remove),
+               "assign": _writes_state(assign)}[args.bridge_action]
     return command(args)

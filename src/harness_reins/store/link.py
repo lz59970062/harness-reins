@@ -433,7 +433,7 @@ def bridges(queue: Path) -> list[dict[str, object]]:
 
 def remove_bridge(queue: Path, name: str) -> None:
     path = bridge_path(queue, name)
-    for extra in (path, path.with_suffix(".offset.json"), path.with_suffix(".sent.json")):
+    for extra in (path, path.with_suffix(".offset.json"), path.with_suffix(".sent.json"), path.with_suffix(".rooms.json")):
         _remove(extra)
     _remove(status_path(queue, name))
 
@@ -457,6 +457,17 @@ def load_sent_map(queue: Path, name: str) -> dict[str, str]:
 
 def save_sent_map(queue: Path, name: str, record: dict[str, str]) -> None:
     _save(bridge_path(queue, name).with_suffix(".sent.json"), dict(record))
+
+
+def load_rooms(queue: Path, name: str) -> dict[str, dict]:
+    """A bridge's rooms (section 13): ``rooms`` it accepted, ``machines`` met there, ``topics`` and who has them.
+    Written under the link lock, by _bridge-sync and the tower."""
+    record = load_record(bridge_path(queue, name).with_suffix(".rooms.json")) or {}
+    return {key: dict(record.get(key) or {}) for key in ("rooms", "machines", "topics", "strangers")}
+
+
+def save_rooms(queue: Path, name: str, record: dict[str, dict]) -> None:
+    _save(bridge_path(queue, name).with_suffix(".rooms.json"), record)
 
 
 def attachments_dir(queue: Path, bridge: str) -> Path:

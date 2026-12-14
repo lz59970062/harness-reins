@@ -2540,12 +2540,17 @@ class CliTests(unittest.TestCase):
                     reins_records.callback_record("terminal-callback", tmp, target={"kind": "session", "session": "thread-1"}, prompt="Task: stale callback", created_at=time.time(), target_source="--session", goal_id="terminal-goal"),
                     "Task: stale callback",
                 ),
-                1,
+                0,
             )
 
+            # The task's result still reaches the session, no longer as part of the finished goal; refusing it
+            # left the daemon retrying it every loop.
             goal = goals.load_goal(root, "terminal-goal")
             self.assertEqual(goal["state"], "completed")
-            self.assertFalse((root / "pending" / "terminal-callback.json").exists())
+            queued = dispatch.load_request(root / "pending" / "terminal-callback.json")
+            self.assertNotIn("goal_id", queued)
+            self.assertEqual(queued["goal_ended"], "terminal-goal")
+            queue_store.move_request(root / "pending" / "terminal-callback.json", root / "done")
             self.assertFalse(goals.process_goal_reminders(root))
             self.assertEqual(
                 goal_commands.goal_resume(argparse.Namespace(queue_dir=str(root), id="terminal-goal")),

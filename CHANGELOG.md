@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased (0.16.0)
+
+- **A Telegram group as headquarters.** Add your bots to one group and machines and sessions meet there:
+  - Two machines that are not paired, or whose pairing has failed for over a minute, still reach each other:
+    `reins send NAME@MACHINE` goes through the group, the other machine's bot delivers it as usual, and replies come
+    back the same way. Bots greet each other when they join, so you set up nothing beyond adding them. A message that
+    arrives both ways counts once; `hop` and the rate limits apply as always, and each bot posts at most 20 messages
+    a minute in a group.
+  - In a group with Topics, each session gets its own topic the first time it writes to you, and what you write in
+    that topic reaches only it. General reaches the bridge's own session, which gives topics you make yourself to a
+    session with the new `reins bridge assign`. A closed topic sends its session back to General.
+  - Your part: turn on Bot-to-Bot Communication Mode in BotFather for each bot, add them to the group yourself, and
+    for topics turn on Topics, then make them admins with "Manage Topics". A bot uses only groups you added it to
+    and listens there only to you and to the bots it greeted. Group messages carry no pairing key, so keep only yourself and your bots in
+    the group and let only admins add members.
+- A message you send from Telegram gets 👀 once it reaches its session.
+- The chat-app side is now one platform interface (rooms, topics, addressing a bot, marks), so another chat app is
+  a new class rather than changes throughout; Telegram is the first.
+- The daemon no longer logs `failed to enqueue callback: goal X is not active` every two seconds. A task whose goal
+  ended or was blocked while it ran could never queue its result, so the daemon retried forever (thousands of lines an hour). The
+  result now reaches the session, no longer counted towards that goal.
+- `reins status` names the agent of a resumed process that is still running, instead of always saying Codex.
+- **`reins tui` panes stay even.** Each new session, log or terminal spreads the panes on the right evenly again
+  instead of halving the newest one: up to three in one column (or one row with `d`), four to eight in two. Closing
+  a pane evens out the rest.
+- **TUI keys that no longer collide** with the shell and Claude Code (most of all on a Mac with Option as Alt):
+  fullscreen is now `Alt+z` instead of `Alt+f`, and `Alt+d` is gone; leave with `Alt+q`, then Enter.
+  `Alt+Shift+arrows` (or `Alt+Shift+h/j/k/l`) moves the focused pane. The guide lists the Option-as-Alt setting
+  for Terminal, iTerm2, Ghostty, WezTerm, Alacritty and Kitty. A screen that is already running keeps its old keys
+  and layout until it is ended (`Alt+q`, Quit) and started again.
+
 ## 0.15.9 — 2026-12-12
 
 - Reports a session sends to Telegram now show their Markdown formatted: headings, lists, tables, code blocks and

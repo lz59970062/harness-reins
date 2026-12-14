@@ -284,7 +284,12 @@ def enqueue_existing_request(root: Path, request: dict[str, object], prompt: str
             goal_lock = queue_store.acquire_owner_lock(root, layout.goal_lock_id(goal_id), blocking=True)
             goal = goals.load_goal(root, goal_id)
             if goal.get("state") != "active":
-                raise ValueError(f"goal {goal_id} is not active")
+                # The goal ended while this task ran: the result still reaches the session, just no longer as
+                # part of that goal. Refusing it left the daemon retrying (and logging) every loop.
+                print(f"reins: callback {request_id} belongs to goal {goal_id}, which is {goal.get('state')}; "
+                      "queued without it", file=sys.stderr)
+                request["goal_ended"] = request.pop("goal_id")
+                goal = None
         queue_store.write_request(target, request)
         if goal is not None:
             goal["last_external_callback_at"] = float(request.get("created_at", time.time()))

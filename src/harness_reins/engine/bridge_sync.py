@@ -34,7 +34,7 @@ from ..core.messages import Refused
 from ..runtime import worker_command
 from ..store import link
 from ..store import records as queue_store
-from . import link_sync, telegram
+from . import chat, link_sync, rooms, telegram
 
 PAIRING_SECONDS = 600
 STRANGER_ALERT_SECONDS = 86400
@@ -43,7 +43,6 @@ BACKOFF_FIRST = 2.0
 BACKOFF_LIMIT = 300.0
 UNSUPPORTED = "Only text, photos and files reach the session for now."
 TOO_BIG = "That file is over 20 MB, the most a Telegram bot can receive."
-UNSUPPORTED_KINDS = ("voice", "video", "audio", "sticker", "animation", "video_note")
 
 
 def lock_id(name: str) -> str:
@@ -75,10 +74,10 @@ def _alert(queue: Path, name: str, key: str, reason: str) -> None:
         queue_store.release_owner_lock(guard, remove=False)
 
 
-def _pair(queue: Path, name: str, bot: telegram.Telegram, message: Mapping[str, object]) -> bool:
+def _pair(queue: Path, name: str, bot: telegram.Telegram, item: Mapping[str, object]) -> bool:
     """A `/pair <code>` from a private chat while pairing is open: bind that chat. Whether it did."""
-    text, chat, sender = message.get("text"), message.get("chat") or {}, message.get("from") or {}
-    if not isinstance(text, str) or not text.startswith("/pair ") or chat.get("type") != "private":
+    text = item.get("text")
+    if not isinstance(text, str) or not text.startswith("/pair ") or item.get("room_kind") != "private":
         return False
     guard = link.lock(queue)
     try:
@@ -89,62 +88,81 @@ def _pair(queue: Path, name: str, bot: telegram.Telegram, message: Mapping[str, 
                 or not hmac.compare_digest(code_hash(text[len("/pair "):]), expected)):
             return False
         bridge = {key: value for key, value in bridge.items() if key not in ("pair_hash", "pair_expires")}
-        bridge.update(chat=int(chat["id"]), user=int(sender["id"]), paired_at=results.timestamp(time.time()))
+        bridge.update(chat=int(item["room"]), user=int(item["sender"]), paired_at=results.timestamp(time.time()))
         link.save_bridge(queue, bridge)
     finally:
         queue_store.release_owner_lock(guard, remove=False)
-    bot.send(int(chat["id"]), f"Paired: messages here now reach the Reins session {bridge['to']}, and it writes to you "
-                              f"as {bridge['as']}@{name}.")
+    bot.send(int(item["room"]), f"Paired: messages here now reach the Reins session {bridge['to']}, and it writes to you "
+                                f"as {bridge['as']}@{name}.")
     return True
 
 
 def receive_once(queue: Path, name: str, bot: telegram.Telegram, offset: Optional[int], wait: int,
                  identity: str) -> Optional[int]:
-    """One getUpdates round; the next offset. Writes to inbound before the offset moves.
+    """One round of events; the next cursor. Writes to inbound before the cursor moves.
 
     ``identity`` is the bot this poller's own token belongs to; every record carries it, so nothing fetched
     through a bot the bridge no longer uses can pass as the new one's.
     """
-    updates = bot.poll(offset, wait)
-    if not updates:
+    known = link.load_bridge(queue, name) or {}
+    events, cursor = bot.events(offset, wait, (identity, str(known.get("bot") or "")))
+    if cursor == offset:
         return offset
     bridge = link.load_bridge(queue, name) or {}
     if str(bridge.get("bot_id")) != identity:
         return offset  # the bridge moved to another bot: leave it all to the poller that is started for that
-    for update in updates:
-        message = update.get("message")
-        if not isinstance(message, dict) or not isinstance(update.get("update_id"), int):
-            continue
-        chat, sender = message.get("chat") or {}, message.get("from") or {}
+    for item in events:
         if bridge.get("chat") is None:
-            if _pair(queue, name, bot, message):
+            if item["kind"] == chat.MESSAGE and _pair(queue, name, bot, item):
                 bridge = link.load_bridge(queue, name) or {}
             continue  # nothing but a pairing is listened to before one exists
-        if chat.get("id") != bridge.get("chat") or sender.get("id") != bridge.get("user") or chat.get("type") != "private":
-            _stranger(queue, name, chat)
+        if item["kind"] == chat.MESSAGE and item.get("room_kind") == "private":
+            _private(queue, name, bot, identity, bridge, item)
             continue
-        text = message.get("text") if isinstance(message.get("text"), str) else message.get("caption")
-        if isinstance(text, str) and text.startswith("/pair"):
-            continue  # the pairing itself, read again, or a second one: never a message for the session
-        own_id = message.get("message_id") if isinstance(message.get("message_id"), int) else None
-        if isinstance(message.get("text"), str) and _team_command(queue, bot, message["text"], int(chat["id"]), own_id):
-            continue  # the paired person's own team command: done here, never passed to a session
-        attachments = _fetch(queue, name, bot, identity, update["update_id"], message, int(chat["id"]), own_id)
-        if attachments is None:
-            continue  # answered already: too big, or a kind not passed on
-        if not attachments and (not isinstance(text, str) or not text.strip()):
-            bot.send(int(chat["id"]), UNSUPPORTED, own_id)
-            continue
-        reply = message.get("reply_to_message")
-        record = {"kind": "message", "bot": identity, "update_id": update["update_id"], "message_id": own_id,
-                  "text": text if isinstance(text, str) else "", "attachments": attachments,
-                  "reply_to": reply.get("message_id") if isinstance(reply, dict) else None,
-                  "date": message.get("date")}
-        link.spool_write(link.inbound(queue, name), f"u-{update['update_id']}.json",
-                         json.dumps(record, ensure_ascii=False).encode("utf-8"))
-    last = max(int(update["update_id"]) for update in updates if isinstance(update.get("update_id"), int))
-    link.save_offset(queue, name, last + 1, identity)  # tagged: a late write by an old poller is ignored
-    return last + 1
+        try:
+            rooms.handle(queue, name, bot, identity, bridge, item)
+        except (chat.ChatError, ValueError, KeyError, TypeError) as exc:
+            # One update a group made unusable must not hold back the rest, the private chat's included: it is
+            # dropped with an alert. Only a failure that may pass (the network, a rate limit) repeats the round.
+            if isinstance(exc, chat.ChatError) and not exc.permanent:
+                raise
+            rooms._alert(queue, name, f"update-{item.get('update')}",
+                         f"an update from a group could not be handled and was dropped: {exc}")
+    link.save_offset(queue, name, int(cursor), identity)  # tagged: a late write by an old poller is ignored
+    return cursor
+
+
+def _private(queue: Path, name: str, bot: telegram.Telegram, identity: str, bridge: Mapping[str, object],
+             item: Mapping[str, object]) -> None:
+    """A message in a private chat: the paired person's goes to the bound session, anyone else's is dropped."""
+    if item.get("room") != bridge.get("chat") or item.get("sender") != bridge.get("user"):
+        _stranger(queue, name, item.get("room"))
+        return
+    text = str(item.get("text") or "")
+    if text.startswith("/pair"):
+        return  # the pairing itself, read again, or a second one: never a message for the session
+    room, own_id = int(item["room"]), item.get("message_id")
+    if _team_command(queue, bot, text, room, own_id):
+        return  # the paired person's own team command: done here, never passed to a session
+    spool(queue, name, bot, identity, item)
+
+
+def spool(queue: Path, name: str, bot: telegram.Telegram, identity: str, item: Mapping[str, object],
+          **extra: object) -> None:
+    """Write one message from the paired person to inbound, with its files; ``extra`` goes into the record."""
+    room, own_id = item["room"], item.get("message_id")
+    attachments = _fetch(queue, name, bot, identity, int(item["update"]), item, room, own_id, extra.get("topic"))
+    if attachments is None:
+        return  # answered already: too big, or a kind not passed on
+    text = str(item.get("text") or "")
+    if not attachments and not text.strip():
+        bot.send(room, UNSUPPORTED, own_id, extra.get("topic"))
+        return
+    record = {"kind": "message", "bot": identity, "update_id": item["update"], "message_id": own_id,
+              "text": text, "attachments": attachments, "reply_to": item.get("reply_to"), "date": item.get("date"),
+              **extra}
+    link.spool_write(link.inbound(queue, name), f"u-{item['update']}.json",
+                     json.dumps(record, ensure_ascii=False).encode("utf-8"))
 
 
 TEAM_USAGE = "Use /assign NAME COORDINATOR, /release NAME or /team (names here, or NAME@MACHINE)."
@@ -186,39 +204,33 @@ def _safe_name(name: object, fallback: str) -> str:
     return (stem + suffix) if stem else fallback
 
 
-def _fetch(queue: Path, name: str, bot: telegram.Telegram, identity: str, update: int, message: Mapping[str, object],
-           chat: int, own_id: Optional[int]) -> Optional[list[dict[str, object]]]:
+def _fetch(queue: Path, name: str, bot: telegram.Telegram, identity: str, update: int, item: Mapping[str, object],
+           room: object, own_id: object, topic: object = None) -> Optional[list[dict[str, object]]]:
     """Download what came with a message into the bridge's attachments; None when it was answered instead."""
-    wanted = []
-    photos = message.get("photo")
-    if isinstance(photos, list) and photos and isinstance(photos[-1], dict):
-        wanted.append(("photo", photos[-1], "photo.jpg"))  # the largest size comes last
-    document = message.get("document")
-    if isinstance(document, dict):
-        wanted.append(("document", document, _safe_name(document.get("file_name"), "file")))
-    if not wanted and any(kind in message for kind in UNSUPPORTED_KINDS):
-        bot.send(chat, UNSUPPORTED, own_id)
+    if item.get("unsupported"):
+        bot.send(room, UNSUPPORTED, own_id, topic)
         return None
     found = []
-    for kind, item, filename in wanted:
-        if int(item.get("file_size") or 0) > telegram.DOWNLOAD_LIMIT:
-            bot.send(chat, TOO_BIG, own_id)
+    for entry in item.get("files") or []:
+        filename = ("photo.jpg" if entry.get("kind") == "photo" else _safe_name(entry.get("name"), "file"))
+        if int(entry.get("size") or 0) > telegram.DOWNLOAD_LIMIT:
+            bot.send(room, TOO_BIG, own_id, topic)
             return None
         target = link.attachments_dir(queue, name) / f"in-{identity}-{update}" / filename
         try:
-            size = target.stat().st_size if target.is_file() else bot.download(str(item["file_id"]), target)
-        except telegram.TelegramError as exc:
+            size = target.stat().st_size if target.is_file() else bot.download(str(entry["ref"]), target)
+        except chat.ChatError as exc:
             if not exc.permanent:
                 raise  # the whole round again; the offset has not moved
-            bot.send(chat, TOO_BIG if "too big" in str(exc) else f"That file could not be fetched: {exc}", own_id)
+            bot.send(room, TOO_BIG if "too big" in str(exc) else f"That file could not be fetched: {exc}", own_id, topic)
             return None
-        found.append({"kind": kind, "name": filename, "size": size, "path": str(target)})
+        found.append({"kind": entry.get("kind"), "name": filename, "size": size, "path": str(target)})
     return found
 
 
-def _stranger(queue: Path, name: str, chat: Mapping[str, object]) -> None:
+def _stranger(queue: Path, name: str, room: object, what: str = "a chat other than the paired one wrote to") -> None:
     """Someone other than the paired chat: drop it, answer nothing, and tell a person at most once a day."""
-    key = f"stranger-{chat.get('id')}"
+    key = f"stranger-{room}"
     for alert in link.alerts(queue):
         if alert.get("key") == key and isinstance(alert.get("epoch"), (int, float)) \
                 and time.time() - alert["epoch"] < STRANGER_ALERT_SECONDS:
@@ -228,39 +240,117 @@ def _stranger(queue: Path, name: str, chat: Mapping[str, object]) -> None:
         link.save_alert(queue, f"bridge:{name}:{key}", {
             "at": results.timestamp(time.time()), "epoch": time.time(), "key": key, "kind": "link", "thread": None,
             "from": name, "to": "this machine",
-            "reason": f"a chat other than the paired one wrote to the {name} bot; it was dropped and not answered"})
+            "reason": f"{what} the {name} bot; it was dropped and not answered"})
     finally:
         queue_store.release_owner_lock(guard, remove=False)
 
 
-def _upload(bot: telegram.Telegram, chat: int, path: Path, caption: str, reply_to: Optional[int]) -> list[int]:
+def _upload(bot: telegram.Telegram, chat_id: object, path: Path, caption: str, reply_to: object,
+            topic: object = None) -> list[object]:
     if not path.is_file():
         raise telegram.TelegramError(400, f"Telegram 400: the attachment {path.name} is gone")
-    return [bot.upload(chat, path, caption, reply_to)]
+    return [bot.upload(chat_id, path, caption, reply_to, topic)]
 
 
-def _deliver(bot: telegram.Telegram, chat: int, text: str, reply_to: Optional[int], files: list[Path],
-             progress: Mapping[str, object], save: Callable[[dict[str, object]], None]) -> list[int]:
-    """Text, files or both; the Telegram message ids in order. A short text rides as the first file's caption.
+def _deliver(bot: telegram.Telegram, chat_id: object, text: str, reply_to: object, files: list[Path],
+             progress: Mapping[str, object], save: Callable[[dict[str, object]], None],
+             topic: object = None) -> list[object]:
+    """Text, files or both; the platform's message ids in order. A short text rides as the first file's caption.
 
     ``progress`` is what an earlier try already sent and ``save`` records each part once it went, so a try
     that fails halfway is followed by one that sends only the rest.
     """
-    parts: list[Callable[[], list[int]]] = []
+    parts: list[Callable[[], list[object]]] = []
     caption = text
     if not files or len(text) > telegram.CAPTION_LIMIT:
-        parts.append(functools.partial(bot.send_markdown, chat, text, reply_to))
+        parts.append(functools.partial(bot.send_markdown, chat_id, text, reply_to, topic))
         caption, reply_to = "", None
     for number, path in enumerate(files):
-        parts.append(functools.partial(_upload, bot, chat, path, caption if number == 0 else "",
-                                       reply_to if number == 0 else None))
+        parts.append(functools.partial(_upload, bot, chat_id, path, caption if number == 0 else "",
+                                       reply_to if number == 0 else None, topic))
     done = int(progress.get("parts") or 0)
-    ids = [int(item) for item in progress.get("ids") or []]
+    ids = list(progress.get("ids") or [])
     for part in parts[done:]:
         ids += part()
         done += 1
-        save({"parts": done, "ids": ids})
+        save(dict(progress, parts=done, ids=ids))
     return ids
+
+
+TOPIC_GONE = ("thread not found", "topic_closed", "topic_deleted", "TOPIC_CLOSED", "TOPIC_DELETED")
+ANNOUNCE = "This topic now belongs to {session} on {machine}. To change that, tell the secretary in General."
+
+
+def _topic(queue: Path, name: str, bot: telegram.Telegram, record: Mapping[str, object],
+           progress: dict[str, object], save: Callable[[dict[str, object]], None]) -> object:
+    """The topic a message goes to, making the session's first one now when it has none (section 15)."""
+    if "topic" in progress:
+        return progress["topic"]
+    topic, session, room = record.get("topic"), record.get("create_topic"), record.get("room")
+    if session is not None:
+        binding = next((value for value in link.load_rooms(queue, name)["topics"].values()
+                        if value.get("room") == room and value.get("session") == session), None)
+        if binding is not None:  # an earlier message made it
+            topic = None if binding.get("closed") else binding.get("topic")
+        else:
+            topic = bot.create_topic(room, str(session))
+            def bind(state: dict) -> None:
+                state["topics"][rooms._key(room, topic)] = {"room": room, "topic": topic, "session": session,
+                                                             "title": session, "at": time.time()}
+            rooms._update(queue, name, bind)
+            bot.send(room, ANNOUNCE.format(session=session, machine=rooms.identity(queue)[1]), None, topic)
+    save(dict(progress, topic=topic))
+    return topic
+
+
+def _close_topic(queue: Path, name: str, room: object, topic: object) -> None:
+    """A topic Telegram says is closed or gone: its session writes in General from now on."""
+    def close(state: dict) -> None:
+        binding = state["topics"].get(rooms._key(room, topic))
+        if binding is not None:
+            binding["closed"] = True
+    rooms._update(queue, name, close)
+
+
+def _relay(queue: Path, name: str, bot: telegram.Telegram, record: Mapping[str, object]) -> list[object]:
+    """A message for another machine, in plain text so it arrives exactly; a long one as a file."""
+    room = record["room"]
+    text = chat.relay_text(bot.address(str(record["to_bot"])), record["message"], str(record["sender"]),
+                           str(record["recipient"]))
+    if len(text) <= bot.text_limit - 200:  # a margin: Telegram counts some characters as two
+        return bot.send(room, text, record.get("reply_to"), record.get("topic"))
+    path = link.attachments_dir(queue, name) / f"out-{record['id']}" / RELAY_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    head = text.split("\n\n", 1)[0]
+    return [bot.upload(room, path, head[:telegram.CAPTION_LIMIT], record.get("reply_to"), record.get("topic"))]
+
+
+RELAY_FILE = "reins-relay.txt"
+ROOM_PER_MINUTE = 20  # messages one bot posts in one room a minute; more wait (Telegram's own limit for groups)
+_room_sends: dict[str, list[float]] = {}
+
+
+def _room_busy(room: object, now: float) -> bool:
+    recent = [at for at in _room_sends.get(str(room), []) if now - at < 60]
+    _room_sends[str(room)] = recent
+    return len(recent) >= ROOM_PER_MINUTE
+
+
+def _to_person(queue: Path, name: str, bot: telegram.Telegram, record: dict, room: object, files: list[Path],
+               save: Callable[[dict[str, object]], None]) -> list[object]:
+    """A session's message to the person: privately, or in the group in its topic; a gone topic means General."""
+    topic = (_topic(queue, name, bot, record, dict(record.get("progress") or {}), save)
+             if record.get("room") is not None else None)
+    try:
+        return _deliver(bot, room, str(record.get("text") or ""), record.get("reply_to"), files,
+                        dict(record.get("progress") or {}), save, topic)
+    except chat.ChatError as exc:
+        if topic is None or exc.status != 400 or not any(word in str(exc) for word in TOPIC_GONE):
+            raise
+    _close_topic(queue, name, room, topic)
+    save(dict(record.get("progress") or {}, topic=None))
+    return _deliver(bot, room, str(record.get("text") or ""), None, files, dict(record.get("progress") or {}), save)
 
 
 def send_once(queue: Path, name: str, bot: telegram.Telegram, identity: str) -> int:
@@ -277,18 +367,47 @@ def send_once(queue: Path, name: str, bot: telegram.Telegram, identity: str) -> 
         except (OSError, ValueError):
             link.spool_remove(path)
             continue
-        receipt: dict[str, object] = {"kind": "receipt", "bot": identity, "id": record.get("id"),
-                                      "at": time.time()}
+        if record.get("kind") in ("mark", "notice"):  # best effort: never retried, never an error
+            if record["kind"] == "mark":
+                bot.mark(record.get("room"), record.get("message_id"))
+            else:
+                try:
+                    bot.send(record.get("room"), str(record.get("text") or ""), None, record.get("topic"))
+                except chat.ChatError as exc:
+                    if not exc.permanent:
+                        raise
+            link.spool_remove(path)
+            count += 1
+            continue
+        room = record.get("room") if record.get("room") is not None else bridge["chat"]
+        if record.get("room") is not None:
+            if _room_busy(room, time.time()):
+                continue  # this room's minute is full: the file waits for the next round
+            _room_sends[str(room)].append(time.time())
+        receipt: dict[str, object] = {"kind": "receipt", "bot": identity, "id": record.get("id"), "at": time.time(),
+                                      "room": record.get("room")}
         def save(progress: dict[str, object], path: Path = path, record: dict = record) -> None:
-            link.spool_write(path.parent, path.name,
-                             json.dumps(dict(record, progress=progress), ensure_ascii=False).encode("utf-8"))
+            record["progress"] = progress
+            link.spool_write(path.parent, path.name, json.dumps(record, ensure_ascii=False).encode("utf-8"))
 
         try:
-            ids = _deliver(bot, int(bridge["chat"]), str(record.get("text") or ""), record.get("reply_to"),
-                           [Path(str(item)) for item in record.get("attachments") or []],
-                           record.get("progress") or {}, save)
+            if record.get("kind") == "relay":
+                ids = _relay(queue, name, bot, record)
+            else:
+                files = [Path(str(item)) for item in record.get("attachments") or []]
+                try:
+                    ids = _to_person(queue, name, bot, record, room, files, save)
+                except chat.ChatError as exc:
+                    if record.get("room") is None or not exc.permanent or (record.get("progress") or {}).get("parts"):
+                        raise
+                    # The group will not take it (no right to make topics, the bot was removed unnoticed...):
+                    # the person still gets it, privately.
+                    rooms._alert(queue, name, f"room-send-{room}", f"the {name} bot could not write in the group "
+                                                                   f"{room} ({exc}); it wrote privately instead")
+                    record["room"], record["progress"], receipt["room"] = None, {}, None
+                    ids = _deliver(bot, bridge["chat"], str(record.get("text") or ""), None, files, {}, save)
             receipt.update(state="published", telegram_ids=ids)
-        except telegram.TelegramError as exc:
+        except chat.ChatError as exc:
             if not exc.permanent:
                 raise
             receipt.update(state="failed", code=f"telegram_{exc.status}", reason=str(exc))

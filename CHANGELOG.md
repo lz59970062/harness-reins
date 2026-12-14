@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.16.0)
+## 0.16.0 — 2026-12-14
 
 - **A Telegram group as headquarters.** Add your bots to one group and machines and sessions meet there:
   - Two machines that are not paired, or whose pairing has failed for over a minute, still reach each other:

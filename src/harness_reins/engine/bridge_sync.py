@@ -321,7 +321,7 @@ def _relay(queue: Path, name: str, bot: telegram.Telegram, record: Mapping[str, 
         return bot.send(room, text, record.get("reply_to"), record.get("topic"))
     path = link.attachments_dir(queue, name) / f"out-{record['id']}" / RELAY_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    path.write_bytes(text.encode("utf-8"))  # the same bytes on every system: no \r\n on Windows
     head = text.split("\n\n", 1)[0]
     return [bot.upload(room, path, head[:telegram.CAPTION_LIMIT], record.get("reply_to"), record.get("topic"))]
 

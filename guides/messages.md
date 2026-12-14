@@ -259,6 +259,23 @@ The command prints a line `/pair <code>`; send it to the bot in a private Telegr
 - `reins bridge list` shows each bot, its session and its connection; when it cannot get through it says why (token not valid, another program receiving, network or proxy). `reins bridge remove sec` removes it.
 - If this machine needs a proxy for Telegram, the Reins service uses the one in `service-proxy.env`.
 
+- When your message reaches the session (shown in its window or handed to it), the bot puts 👀 on it.
+
+### Groups: headquarters and departments
+
+Add the bots to one Telegram group and every machine and session is in one place:
+
+- **Messages between machines.** When two machines are not paired (SSH or a shared folder), or their pairing has failed for over a minute, `reins send NAME@MACHINE` goes through the group: this machine's bot posts it, the other machine's bot takes it and delivers it as usual, and replies come back the same way. A message that arrives both ways counts once; `hop` and the rate limits apply as always.
+- **One topic per department.** In a group with Topics, each session gets a topic named after it the first time it runs `reins send me@sec`; its reports go there, and what you write in that topic reaches only that session. What you write in General reaches the secretary (the bridge's `--to` session). A topic you make yourself goes to the secretary the first time you write in it, and the secretary gives it to a session with `reins bridge assign`. While a topic is closed its session writes in General, and back in the topic once it reopens. A bot that is not an admin, or may not make topics, sends the reports privately as before.
+
+What you do:
+
+1. In BotFather, turn on Bot-to-Bot Communication Mode for each bot.
+2. Add the bots to the same group yourself. For topics, turn on Topics in the group settings first, then make the
+   bots admins with "Manage Topics" (Telegram shows that switch only once Topics is on).
+
+A bot uses only groups you added it to, and in them listens only to you and to bots it has greeted (greetings happen by themselves when a bot joins; a bot someone else added is ignored). Group messages carry no pairing key, so anyone who can add a bot to the group could pass for one of your machines: keep only yourself and your bots there, and let only admins add members. Each machine joins with one bot. A bot added while its machine was off for more than a day must be removed and added again. `reins bridge list` shows each group, the machines met there and who has which topic.
+
 If your Telegram account were stolen, the thief could write to your agents as you; what an agent may do is still decided by its own session's permissions.
 
 ## Security

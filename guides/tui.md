@@ -38,8 +38,9 @@ The panel opens the panes on the right: a session pane runs `claude attach`, `co
 pane's title reads `<harness> <id> @address title`, such as `claude 08e8651e @lab motion plots`, the same names as
 the panel; the harness's own terminal title does not replace it, and a pane you rename gets its name back within 3
 seconds, since the panel finds a session's pane by that name. The panel
-keeps its width: the first pane takes the hint's place on the right, and later sessions, logs and terminals open
-below or to the right of the newest pane there (`d` switches which), instead of squeezing the panel.
+keeps its width: the first pane takes the hint's place on the right, and with every later session, log or terminal
+the panes on the right are spread evenly again: up to three in one column (stacked) or one row (side by side; `d`
+switches which), four to eight in two. When a pane closes, the others even out too.
 
 ## Keys
 
@@ -49,7 +50,7 @@ below or to the right of the newest pane there (`d` switches which), instead of 
 | `n` | Start a new Claude Code, Codex or Pi session in a directory you choose; with more than one installed, it asks which. A Claude Code or Pi session also gets a name, `<folder>-<harness>` (such as `api-claude`) unless you type another or clear it. A Codex thread exists only after its first message, so name it from its menu then |
 | `l` | Follow a task's output |
 | `t` | Open a terminal in the selected session's directory, or the selected folder's |
-| `d` | Switch whether new panes open below or to the right; the footer shows which |
+| `d` | Switch whether the panes on the right stack or sit side by side; the footer shows which |
 | `m` | Send the selected session a message |
 | `s` | Stop a Claude Code session, after a confirmation. The conversation stays, and `Enter` opens it again |
 | `c` | Cancel a task's callback, after a confirmation |
@@ -70,7 +71,7 @@ the same.
 
 | Item | Does |
 | --- | --- |
-| Open below / Open to the right | Open it there, without switching `d` first |
+| Open, stacked / Open, side by side | Open it and stack the panes, or set them side by side, without switching `d` first |
 | Fork into a new session | Start a new session (a new id) with a copy of this conversation; the original is untouched. Works on a session open in the desktop app too |
 | Terminal in its directory | Same as `t` |
 | Send a message... | Same as `m` |
@@ -131,7 +132,7 @@ clipboard") or Ghostty.
 - **The terminal's own selection** works everywhere, the panel included: hold `Shift` while you drag in Windows
   Terminal and most Linux terminals, hold ⌥ in iTerm2, or press ⌘R first in macOS Terminal. Then copy as you
   normally would; in Windows Terminal, `Ctrl+C` with a selection only copies. It ignores pane borders and picks up
-  the next pane's text too, so press `Alt+f` to fullscreen the pane first.
+  the next pane's text too, so press `Alt+z` to fullscreen the pane first.
 - **If a paste comes out empty after letting go**, the terminal does not let programs write the clipboard (OSC 52),
   as in macOS Terminal. Use the terminal's own selection instead.
 
@@ -142,15 +143,18 @@ the terminal. Clicking a pane and scrolling with the wheel work too.
 
 | Keys | Does | The session |
 | --- | --- | --- |
-| `Alt+←/→/↑/↓` | Move between panes | |
+| `Alt+←/→/↑/↓` (or `Alt+h/l/k/j`) | Move between panes | |
+| `Alt+Shift+←/→/↑/↓` (or `Alt+Shift+h/l/k/j`) | Swap the focused pane with the one on that side | |
 | `Alt+x` | Close the focused pane | Claude Code and Codex keep running in the background; a Pi session ends |
-| `Alt+f` | Fullscreen the focused pane, or back | |
+| `Alt+z` | Fullscreen the focused pane, or back | |
 | `Alt+=` / `Alt+-` | Grow / shrink the focused pane | |
 | `Alt+r` | Back to the panel; if it was closed, open it again on the left | Open panes keep running and move to its right |
-| `Alt+d` | Leave for now; run `reins tui` to come back | Layout and panes stay |
-| `Alt+q` | Asks first, with Detach preselected; choose Quit to end the whole screen | When ended, Claude Code and Codex keep running in the background; Pi sessions and your own shells in it end |
+| `Alt+q` | Leave: it asks first with Detach preselected, so Enter leaves and `reins tui` comes back later; choose Quit to end the whole screen | Leaving keeps the layout and panes. When ended, Claude Code and Codex keep running in the background; Pi sessions and your own shells in it end |
 
-`Ctrl+Q` in the panel also leaves: choose to leave for now (as `Alt+d`) or end the whole screen (as `Alt+q`).
+`Ctrl+Q` in the panel also leaves or ends it.
+
+`Alt+f`, `Alt+b` and `Alt+d` are left alone: in a shell and in Claude Code they move a word forward, a word back and
+delete a word, which a Mac with Option as Alt sends often.
 
 A Claude Code session that waits on a permission prompt, a question or another dialog keeps waiting after its pane
 closes, and until someone answers, its messages and callbacks queue up behind it. The panel marks such a session
@@ -161,6 +165,12 @@ key works:
 
 - macOS Terminal: Settings > Profiles > Keyboard > "Use Option as Meta key".
 - iTerm2: Settings > Profiles > Keys > Left Option key: `Esc+`.
+- Ghostty: `macos-option-as-alt = left` in its config file.
+- WezTerm: `config.send_composed_key_when_left_alt_is_pressed = false`.
+- Alacritty: `option_as_alt = "OnlyLeft"` under `[window]`.
+- Kitty: `macos_option_as_alt left`.
+
+Each of these changes only the left Option key; the right one still types characters such as `é` and `ü`.
 
 Until then, use `Ctrl+Q` in the panel to leave or end the screen.
 

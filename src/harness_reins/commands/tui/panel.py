@@ -203,7 +203,7 @@ def _session_menu(row: SessionRow) -> List[Tuple[str, str]]:
     elsewhere = row.state in (sessions.FOREIGN, sessions.HEADLESS)
     options: List[Tuple[str, str]] = []
     if row.state != sessions.HEADLESS and row.agent != "dsh":
-        options += [("open-below", "Open below"), ("open-right", "Open to the right")]
+        options += [("open-below", "Open, stacked"), ("open-right", "Open, side by side")]
     if row.agent in ("claude", "codex") and (row.cwd or row.agent == "codex"):
         options.append(("fork", "Fork into a new session"))
     if row.cwd:
@@ -599,9 +599,9 @@ class ReinsPanel(App[None]):
         Binding("ctrl+q", "leave", "Leave", show=False, priority=True),
         Binding("o", "session_menu", "Menu", show=False),
         Binding("a", "toggle_archived", "Archived", show=False),
-        # One key for where Enter, l and t put their pane; the footer shows the current choice.
-        Binding("d", "split('right')", "Split ↓"),
-        Binding("d", "split('down')", "Split →"),
+        # One key for how the panes on the right are tiled, rows or side by side; the footer shows the current choice.
+        Binding("d", "split('right')", "Rows ↓"),
+        Binding("d", "split('down')", "Side by side →"),
     ]
 
     def __init__(self, backend: Backend, refresh_seconds: float = 3.0) -> None:
@@ -966,7 +966,7 @@ class ReinsPanel(App[None]):
             return
         self._direction = direction
         self.refresh_bindings()
-        self._show_status("new panes open " + ("below" if direction == BELOW else "to the right"))
+        self._show_status("panes on the right " + ("stack in rows" if direction == BELOW else "sit side by side"))
 
     def action_activate(self) -> None:
         if self._modal_open():
@@ -1214,7 +1214,7 @@ class ReinsPanel(App[None]):
         self.open_session_menu(row)
 
     def action_leave(self) -> None:
-        """Ctrl+Q: leave or end the whole screen, for keyboards where Alt+d / Alt+q do not arrive."""
+        """Ctrl+Q: leave or end the whole screen, for keyboards where Alt+q does not arrive."""
         if self._modal_open():
             return
         self.push_screen(

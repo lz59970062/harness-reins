@@ -462,7 +462,7 @@ Open the terminal UI from the container's terminal:
 reins tui
 ```
 
-`Alt+d` leaves it running, and the next `reins tui` comes back to the same panes. The npm package includes Zellij;
+`Alt+q` then Enter leaves it running, and the next `reins tui` comes back to the same panes. The npm package includes Zellij;
 with a pip install, put a `zellij` binary on `PATH` or point `REINS_ZELLIJ` at one. The panel's top line shows what
 `reins doctor` finds wrong, such as no screen for the task backend or a coordinator that is not running.
 

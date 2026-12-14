@@ -272,7 +272,14 @@ def place(zellij: "Zellij", argv: Sequence[str], *, name: str, close_on_exit: bo
           cwd: Optional[str] = None, keep_name: bool = False) -> str:
     """Open a pane and return its id. ``keep_name``: rename it so its program's own terminal title does not
     replace ``name``."""
+    from .launch import SWAP_LAYOUT, SWAP_LAYOUT_BESIDE
+
     pane = _place(zellij, argv, name=name, close_on_exit=close_on_exit, direction=direction, cwd=cwd)
+    try:
+        # Tile the right side evenly again, in rows or side by side as `d` chose; the panel keeps its width.
+        zellij.apply_swap_layout(SWAP_LAYOUT if direction == BELOW else SWAP_LAYOUT_BESIDE)
+    except (RuntimeError, OSError):
+        pass  # A screen made by an older Reins has no such layout: the pane stays where it opened.
     if keep_name and pane.startswith("terminal_"):
         try:
             zellij.rename(pane, name)
@@ -286,8 +293,8 @@ def _place(zellij: "Zellij", argv: Sequence[str], *, name: str, close_on_exit: b
     """Open a pane on the right without narrowing the panel.
 
     The first one takes the hint pane's place; later ones split the newest
-    session, log or shell pane, below it or to its right as asked, so the
-    panel keeps its width. Only with nothing on the right does it split the panel.
+    session, log or shell pane, so the panel keeps its width (`place` then tiles
+    the right side evenly). Only with nothing on the right does it split the panel.
     """
     panes = [pane for pane in zellij.panes() if not pane.get("is_plugin") and not pane.get("exited")]
     hint = next((pane for pane in panes if pane.get("title") == HINT_TITLE), None)

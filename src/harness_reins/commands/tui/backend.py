@@ -225,7 +225,7 @@ class Backend(Protocol):
         how to reach it."""
 
     def leave(self, end: bool) -> ActionResult:
-        """Detach from the Reins screen (Alt+d), or end it (Quit in Alt+q's dialog); Claude sessions keep running either way."""
+        """Detach from the Reins screen (Alt+q, then Enter), or end it (Quit in Alt+q's dialog); Claude sessions keep running either way."""
 
     def pin_session(self, session: str, pinned: bool) -> ActionResult:
         """Keep the session at the top of the list, or stop doing so."""

@@ -346,7 +346,7 @@ class ReinsPanelTests(unittest.IsolatedAsyncioTestCase):
             await settle(app, pilot)
             await pilot.press("d")
             await pilot.pause()
-            self.assertIn("to the right", status_text(app))
+            self.assertIn("side by side", status_text(app))
             await pilot.press("enter")  # first row, "attached one"
             await settle(app, pilot)
             self.assertIn(("open", SESSION_D, "right"), backend.calls)

@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -37,6 +38,7 @@ class FakeZellij:
         self.opened: list[tuple] = []
         self.focused: list[str] = []
         self.renamed: list[tuple] = []
+        self.layouts: list[str] = []
 
     def panes(self):
         return list(self.pane_list)
@@ -50,6 +52,9 @@ class FakeZellij:
 
     def rename(self, pane, name):
         self.renamed.append((pane, name))
+
+    def apply_swap_layout(self, name):
+        self.layouts.append(name)
 
 
 def write(path: Path, record: dict) -> None:
@@ -625,6 +630,17 @@ class PlacementTests(unittest.TestCase):
         live.place(zellij, ["reins", "log", "t1"], name="log t1", close_on_exit=False)
         self.assertEqual(zellij.focused, ["terminal_2"])
 
+    def test_every_new_pane_tiles_the_right_side_evenly_again(self) -> None:
+        zellij = FakeZellij([{"id": 0, "title": "Reins"}, {"id": 2, "title": "claude aaaaaaaa"}])
+        live.place(zellij, ["reins", "log", "t1"], name="log t1", close_on_exit=False)
+        live.place(zellij, ["reins", "log", "t2"], name="log t2", close_on_exit=False, direction="right")
+        self.assertEqual(zellij.layouts, [launch.SWAP_LAYOUT, launch.SWAP_LAYOUT_BESIDE])
+
+    def test_a_screen_without_the_layouts_still_opens_the_pane(self) -> None:
+        zellij = FakeZellij([{"id": 0, "title": "Reins"}])
+        zellij.apply_swap_layout = mock.Mock(side_effect=RuntimeError("zellij apply-tiled-swap-layout failed"))
+        self.assertEqual(live.place(zellij, ["reins", "log", "t1"], name="log t1", close_on_exit=False), "terminal_9")
+
     def test_with_nothing_on_the_right_it_opens_to_the_right(self) -> None:
         zellij = FakeZellij([{"id": 0, "title": "Reins"}])
         live.place(zellij, ["reins", "log", "t1"], name="log t1", close_on_exit=False)
@@ -739,9 +755,30 @@ class LaunchTests(unittest.TestCase):
         self.assertIn('default_layout "reins"', config)
         # Zellij's modal Ctrl keys are gone; a few Alt keys act at once.
         self.assertIn("keybinds clear-defaults=true", config)
-        for key in ("Alt x", "Alt d", "Alt q", "Alt Left"):
+        for key in ("Alt x", "Alt q", "Alt Left", "Alt z", "Alt Shift Left", "Alt H"):
             self.assertIn(f'"{key}"', config)
+        # Alt+f and Alt+d are "word forward" and "delete word" in a shell; a Mac with Option as Alt sends them.
+        for key in ("Alt f", "Alt d"):
+            self.assertNotIn(f'"{key}"', config)
+        self.assertIn('MovePane "Left"', config)
         self.assertIn("session_serialization false", config)
+
+    def test_swap_layouts_tile_one_line_then_two(self) -> None:
+        directory = self.root.parent / "zellij"
+        launch.write_config(directory, ["reins", "_tui-panel"])
+        layout_text = (directory / "layouts" / "reins.kdl").read_text()
+        for name in (launch.SWAP_LAYOUT, launch.SWAP_LAYOUT_BESIDE):
+            self.assertIn(f'swap_tiled_layout name="{name}"', layout_text)
+        # The panel and the bar count among the tab's panes: four on the right is six in all, two lines of two.
+        rows = layout_text.split(f'swap_tiled_layout name="{launch.SWAP_LAYOUT_BESIDE}"')[0]
+        four = rows.split("exact_panes=6 {")[1].split("tab")[0]
+        self.assertEqual(four.count('pane split_direction="horizontal"'), 2)
+        self.assertEqual(four.count("                        pane\n"), 4)
+        self.assertNotIn("exact_panes=11", layout_text)  # past GRID_UP_TO the right side is one line again
+        if shutil.which("zellij"):
+            check = subprocess.run(["zellij", "--config-dir", str(directory), "setup", "--check"], capture_output=True,
+                                   text=True, env={**os.environ, "XDG_CACHE_HOME": str(self.root.parent / "cache")})
+            self.assertNotIn("Failed to parse", check.stdout + check.stderr)
 
     def test_non_ascii_paths_stay_literal_in_kdl(self) -> None:
         # KDL has no \\uXXXX escape; Zellij rejected the whole layout before this was fixed.
@@ -888,6 +925,14 @@ class LaunchTests(unittest.TestCase):
         zellij.apply_swap_layout.assert_called_once_with(launch.SWAP_LAYOUT)
         self.assertEqual(zellij.focus.call_args_list[-1], mock.call("terminal_9"))
         zellij.move_pane.assert_called_once_with("left")
+
+    def test_alt_r_moves_the_panel_left_until_it_reaches_the_edge(self) -> None:
+        panes = [{"id": 7, "title": "Reins: opening the panel", "is_plugin": False, "is_floating": True},
+                 *({"id": n, "title": f"claude {n}", "is_plugin": False} for n in range(2, 6))]
+        places = iter([124, 62, 0])
+        with mock.patch.object(launch, "_left_edge", side_effect=lambda zellij, pane: next(places) == 0):
+            code, zellij = self.run_reopen(panes)
+        self.assertEqual((code, zellij.move_pane.call_count), (0, 3))
 
     def test_alt_r_keeps_other_floating_panes_in_view_by_tiling_them(self) -> None:
         panes = [{"id": 7, "title": "Reins: opening the panel", "is_plugin": False, "is_floating": True},

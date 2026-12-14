@@ -93,8 +93,8 @@ interface.
   right, fork it, open a shell in its directory, message it, pin it, copy its id, stop or archive it.
   Start a collaborator from the same menu: a new Claude Code, Codex or Pi session that already knows
   its partner and how to reach it.
-- **Safe to leave.** `Alt+d`, closing the terminal or a dropped SSH connection leaves every session
-  running, `Alt+q` asks first with Detach preselected, and `reins tui` brings the same screen back.
+- **Safe to leave.** `Alt+q` then Enter, closing the terminal or a dropped SSH connection leaves every
+  session running (Quit in that dialog ends the screen), and `reins tui` brings the same screen back.
 - **Ready on install.** The npm package for Linux and macOS includes Zellij and the panel. Ctrl keys go straight
   to Claude Code.
 

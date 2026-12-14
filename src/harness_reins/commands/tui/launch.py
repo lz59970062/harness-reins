@@ -63,10 +63,38 @@ def _kdl(text: str) -> str:
 # A share, not a column count: Zellij creates the session before any terminal attaches, at a small
 # default size, and a fixed width that does not fit then stops the session from starting.
 PANEL_WIDTH = "38%"
-# A swap layout that only rearranges panes, never starts or stops one: the oldest pane on the left at the
-# panel's width, the rest beside it. Alt+r applies it after opening a new panel, then moves the panel there.
+# Swap layouts only rearrange panes, never start or stop one: the oldest pane (the panel) on the left at the
+# panel's width, the others tiled evenly on the right. Every new pane re-applies one, so panes share the space
+# instead of each new one halving the last; Zellij re-tiles by it again when a pane closes. SWAP_LAYOUT stacks the
+# right side in rows, SWAP_LAYOUT_BESIDE side by side; past three panes both make two lines. Alt+r applies
+# SWAP_LAYOUT after opening a new panel, then moves the panel to the left.
 SWAP_LAYOUT = "reins-panel"
+SWAP_LAYOUT_BESIDE = "reins-panel-beside"
+GRID_UP_TO = 8  # panes on the right that are laid out in two lines; more go back to one line
 REOPEN_KEY = "Alt r"
+
+
+def _swap_layout(name: str, split: str) -> list[str]:
+    """The panel on the left, the other panes even on the right: in one line of ``split`` up to three, in two lines
+    up to GRID_UP_TO, then one line again. Zellij counts the panel and the bar among a tab's panes."""
+    across = "vertical" if split == "horizontal" else "horizontal"
+
+    def line(panes: Optional[int], indent: str) -> list[str]:
+        inner = [f"{indent}    children"] if panes is None else [f"{indent}    pane"] * panes
+        return [f"{indent}pane split_direction={_kdl(split)} {{", *inner, f"{indent}}}"]
+
+    def tab(constraint: str, right: list[str]) -> list[str]:
+        return [f"        tab{constraint} {{", '            pane split_direction="vertical" {',
+                f"                pane size={_kdl(PANEL_WIDTH)}", *right, "            }",
+                "            pane size=1 borderless=true {", '                plugin location="compact-bar"',
+                "            }", "        }"]
+
+    lines = [f"    swap_tiled_layout name={_kdl(name)} {{", *tab(" max_panes=5", line(None, " " * 16))]
+    for panes in range(4, GRID_UP_TO + 1):
+        lines += tab(f" exact_panes={panes + 2}", [f"                pane split_direction={_kdl(across)} {{",
+                                                   *line((panes + 1) // 2, " " * 20), *line(panes // 2, " " * 20),
+                                                   "                }"])
+    return [*lines, *tab("", line(None, " " * 16)), "    }"]
 
 
 def write_config(directory: Path, panel: list[str], hint: Optional[list[str]] = None) -> bool:
@@ -107,11 +135,17 @@ def write_config(directory: Path, panel: list[str], hint: Optional[list[str]] = 
         '        bind "Alt Right" "Alt l" { MoveFocus "Right"; }',
         '        bind "Alt Up" "Alt k" { MoveFocus "Up"; }',
         '        bind "Alt Down" "Alt j" { MoveFocus "Down"; }',
+        # Alt+Shift moves the pane itself; a terminal without the kitty keyboard protocol sends Alt+H for Alt+Shift+h.
+        '        bind "Alt Shift Left" "Alt H" "Alt Shift h" { MovePane "Left"; }',
+        '        bind "Alt Shift Right" "Alt L" "Alt Shift l" { MovePane "Right"; }',
+        '        bind "Alt Shift Up" "Alt K" "Alt Shift k" { MovePane "Up"; }',
+        '        bind "Alt Shift Down" "Alt J" "Alt Shift j" { MovePane "Down"; }',
         '        bind "Alt x" { CloseFocus; }',
-        '        bind "Alt f" { ToggleFocusFullscreen; }',
+        # Not Alt+f or Alt+d: in a shell or Claude Code they are "word forward" and "delete word", which a Mac
+        # with Option as Alt sends all the time. Leaving is in Alt+q's dialog, with Detach preselected.
+        '        bind "Alt z" { ToggleFocusFullscreen; }',
         '        bind "Alt =" "Alt +" { Resize "Increase"; }',
         '        bind "Alt -" { Resize "Decrease"; }',
-        '        bind "Alt d" { Detach; }',
         '        bind "Alt q" { Quit; }',
         f'        bind {_kdl(REOPEN_KEY)} {{ Run {" ".join(_kdl(word) for word in reopen)} '
         '{ floating true; close_on_exit true; name "Reins: opening the panel"; }; }',
@@ -137,17 +171,8 @@ def write_config(directory: Path, panel: list[str], hint: Optional[list[str]] = 
         "    pane size=1 borderless=true {",
         '        plugin location="compact-bar"',
         "    }",
-        f"    swap_tiled_layout name={_kdl(SWAP_LAYOUT)} {{",
-        "        tab {",
-        '            pane split_direction="vertical" {',
-        f"                pane size={_kdl(PANEL_WIDTH)}",
-        "                pane { children; }",
-        "            }",
-        "            pane size=1 borderless=true {",
-        '                plugin location="compact-bar"',
-        "            }",
-        "        }",
-        "    }",
+        *_swap_layout(SWAP_LAYOUT, "horizontal"),
+        *_swap_layout(SWAP_LAYOUT_BESIDE, "vertical"),
         "}",
         "",
     ]), encoding="utf-8")
@@ -530,19 +555,20 @@ HINT_TEXT = """Select a session on the left and press Enter (or double-click it)
   Enter   open the session (or jump to its pane)    n   new session
   l       follow a task's log                        s   stop a session
   t       a terminal in the session's directory      m   message a session
-  d       later panes open below / to the right      c   cancel a callback
+  d       panes tile in rows / side by side          c   cancel a callback
   o       session menu (or right-click a session)    a   show archived sessions
   1-4     Sessions, Tasks, Goals, Messages
 
-Alt+arrows  move between panes      Alt+x  close a pane      Alt+f  fullscreen
-Alt+d       leave (run `reins tui` to come back)     Alt+q  leave or end (asks)
+Alt+arrows/hjkl  move between panes    Alt+Shift+arrows/hjkl  move the pane    Alt+z  fullscreen
+Alt+x       close a pane            Alt+q  leave (Enter; run `reins tui` to come back) or end
 Alt+r       back to the panel (opens it again if it was closed)
 Ctrl+Q in the panel also leaves or ends it.
 Mouse: drag selects and copies when you let go; no Ctrl+C (it goes to the pane's program).
-Shift+drag (iTerm2: Option+drag) selects with the terminal itself, also in the panel; Alt+f first
+Shift+drag (iTerm2: Option+drag) selects with the terminal itself, also in the panel; Alt+z first
 keeps it inside one pane.
-Mac: Alt is Option. macOS Terminal: Settings > Profiles > Keyboard > "Use Option as Meta key";
-iTerm2: Settings > Profiles > Keys > Left Option key: Esc+.
+Mac: Alt is Option once the terminal sends it as Alt. Terminal: Settings > Profiles > Keyboard >
+"Use Option as Meta key"; iTerm2: Settings > Profiles > Keys > Left Option key: Esc+;
+Ghostty: macos-option-as-alt = left. Others: the TUI guide.
 Closing a pane or the screen never stops a Claude or Codex session (s in the panel stops
 a Claude one). A Pi session runs in its pane and ends with it."""
 
@@ -555,6 +581,12 @@ def hint_main(args: argparse.Namespace) -> int:
             time.sleep(3600)
     except KeyboardInterrupt:
         return 0
+
+
+def _left_edge(zellij, pane: str) -> bool:
+    """Whether the pane is at the left edge; a pane Zellij does not list (or lists without a place) counts as there."""
+    found = next((item for item in zellij.panes() if f"terminal_{item.get('id')}" == pane), None)
+    return found is None or found.get("pane_x") in (0, None)
 
 
 def reopen_panel_main(args: argparse.Namespace) -> int:
@@ -595,7 +627,12 @@ def reopen_panel_main(args: argparse.Namespace) -> int:
                 zellij.focus(new)
                 return 0
             zellij.focus(new)
-            zellij.move_pane("left")
+            # The oldest pane holds the panel's place, so the panel is never there yet; in two lines it can sit two
+            # panes from the left edge.
+            for _ in range(3):
+                zellij.move_pane("left")
+                if _left_edge(zellij, new):
+                    break
         return 0
     except (RuntimeError, OSError) as exc:
         print(f"reins: could not open the panel again: {exc}", flush=True)

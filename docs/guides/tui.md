@@ -27,7 +27,7 @@ SSH 断开后布局保留。重新连上，再运行一次 `reins tui`，所有�
 - **Goals**：计划和进度。
 - **Messages**：会话之间的消息。
 
-右边的窗格由面板打开：会话窗格运行 `claude attach`、`codex resume --remote`、`reins pi` 或 `agy --resume`（见[Codex、Pi、Antigravity 和 DeepSeek Harness](#codexpiantigravity-和-deepseek-harness)），日志窗格运行 `reins log`。会话窗格的标题是 `<Harness> <ID> @地址 会话标题`，例如 `claude 08e8651e @lab 运动图`，和面板里的名字对得上；Harness 自己设置的终端标题不会盖掉它。你手动改的窗格名会在 3 秒内被改回来，因为面板靠这个名字找到会话所在的窗格。面板宽度固定；第一个窗格占据右边的提示区，之后的会话、日志和终端开在右边最新那个窗格的下方或右边（按 `d` 切换），不会把面板越挤越窄。
+右边的窗格由面板打开：会话窗格运行 `claude attach`、`codex resume --remote`、`reins pi` 或 `agy --resume`（见[Codex、Pi、Antigravity 和 DeepSeek Harness](#codexpiantigravity-和-deepseek-harness)），日志窗格运行 `reins log`。会话窗格的标题是 `<Harness> <ID> @地址 会话标题`，例如 `claude 08e8651e @lab 运动图`，和面板里的名字对得上；Harness 自己设置的终端标题不会盖掉它。你手动改的窗格名会在 3 秒内被改回来，因为面板靠这个名字找到会话所在的窗格。面板宽度固定；第一个窗格占据右边的提示区，之后每开一个会话、日志或终端，右边的窗格都会重新平均排开：三个以内排成一列（上下排）或一行（左右排，按 `d` 切换），四到八个排成两列或两行。关掉一个窗格，其余的也会重新排匀。
 
 ## 按键
 
@@ -37,7 +37,7 @@ SSH 断开后布局保留。重新连上，再运行一次 `reins tui`，所有�
 | `n` | 在指定目录新建 Claude Code、Codex 或 Pi 会话；装了不止一个时会先问用哪个。Claude Code 和 Pi 会话还会让你起个名字，默认是 `<目录名>-<harness>`（如 `api-claude`），回车就用，清空就不起名。Codex 线程要发出第一条消息后才存在，名字之后从菜单起 |
 | `l` | 跟踪任务输出 |
 | `t` | 在选中会话（或选中目录行）的目录里开一个终端 |
-| `d` | 切换新窗格开在下方还是右边；底栏显示当前选择 |
+| `d` | 切换右边的窗格上下排还是左右排；底栏显示当前选择 |
 | `m` | 给选中的会话发消息 |
 | `s` | 停止 Claude Code 会话（会先确认）。对话保留，之后 `Enter` 还能打开 |
 | `c` | 取消任务的回调（会先确认） |
@@ -55,7 +55,7 @@ SSH 断开后布局保留。重新连上，再运行一次 `reins tui`，所有�
 
 | 菜单项 | 作用 |
 | --- | --- |
-| Open below / Open to the right | 在下方或右边打开，不用先按 `d` 切换 |
+| Open, stacked / Open, side by side | 打开并把右边的窗格上下排或左右排，不用先按 `d` 切换 |
 | Fork into a new session | 带着这段对话另开一个新会话（新 ID），原会话不受影响。在 Desktop 里开着的会话也能分叉 |
 | Terminal in its directory | 在会话目录里开终端，同 `t` |
 | Send a message... | 给它发消息，同 `m` |
@@ -91,7 +91,7 @@ SSH 断开后布局保留。重新连上，再运行一次 `reins tui`，所有�
 
 - **直接拖选**：Claude Code、Codex、Pi 和终端窗格里拖动鼠标就能选中，松开鼠标时已经复制好了，直接粘贴即可。**不要再按 `Ctrl+C`**：这时它会发给窗格里的程序，Claude Code 和 Codex 把它当作取消（连按两次是退出），终端里是中断命令。
 - **面板里的文字选不中**：面板自己用鼠标点选会话。要会话的地址或 ID，用右键菜单里的 Copy 项（见上）。
-- **用终端自己的选择**：Windows Terminal 和大多数 Linux 终端按住 `Shift` 拖选，iTerm2 按住 ⌥ 拖选，macOS 自带的“终端”先按 ⌘R 关掉鼠标报告。这样哪里都能选，包括面板，然后按终端平常的方式复制（Windows Terminal 里有选区时按 `Ctrl+C` 只复制，不会发给程序）。它不认窗格边界，会连旁边窗格的字一起选进去，所以先按 `Alt+f` 把窗格全屏。
+- **用终端自己的选择**：Windows Terminal 和大多数 Linux 终端按住 `Shift` 拖选，iTerm2 按住 ⌥ 拖选，macOS 自带的“终端”先按 ⌘R 关掉鼠标报告。这样哪里都能选，包括面板，然后按终端平常的方式复制（Windows Terminal 里有选区时按 `Ctrl+C` 只复制，不会发给程序）。它不认窗格边界，会连旁边窗格的字一起选进去，所以先按 `Alt+z` 把窗格全屏。
 - **松开后粘贴出来是空的**：终端不允许程序写剪贴板（OSC 52），比如 macOS 自带的“终端”。改用上一条终端自己的选择。
 
 ## 窗格操作
@@ -100,15 +100,17 @@ SSH 断开后布局保留。重新连上，再运行一次 `reins tui`，所有�
 
 | 按键 | 作用 | 会话怎样 |
 | --- | --- | --- |
-| `Alt+←/→/↑/↓` | 在窗格之间移动 | |
+| `Alt+←/→/↑/↓`（或 `Alt+h/l/k/j`） | 在窗格之间移动 | |
+| `Alt+Shift+←/→/↑/↓`（或 `Alt+Shift+h/l/k/j`） | 把当前窗格和那一边的窗格对调 | |
 | `Alt+x` | 关掉当前窗格 | Claude Code 和 Codex 照常在后台运行；Pi 会话随之结束 |
-| `Alt+f` | 当前窗格全屏 / 还原 | |
+| `Alt+z` | 当前窗格全屏 / 还原 | |
 | `Alt+=` / `Alt+-` | 调大 / 调小当前窗格 | |
 | `Alt+r` | 回到面板；面板被关掉了就在左边重新打开 | 已开的窗格照常运行，只是挪到面板右边 |
-| `Alt+d` | 暂时离开，以后运行 `reins tui` 回来 | 布局和窗格都保留 |
-| `Alt+q` | 先问一句，默认选中“暂时离开”（Detach）；选 Quit 才结束整个界面 | 结束时 Claude Code 和 Codex 照常在后台运行；界面里的 Pi 会话和你开的终端随之结束 |
+| `Alt+q` | 离开：先问一句，默认选中“暂时离开”（Detach），按回车就离开，以后运行 `reins tui` 回来；选 Quit 才结束整个界面 | 暂时离开时布局和窗格都保留。结束时 Claude Code 和 Codex 照常在后台运行；界面里的 Pi 会话和你开的终端随之结束 |
 
-在面板里按 `Ctrl+Q` 也能离开：可以选暂时离开（同 `Alt+d`），或结束整个界面（同 `Alt+q`）。
+在面板里按 `Ctrl+Q` 也能离开或结束。
+
+`Alt+f`、`Alt+b`、`Alt+d` 不归界面用：在终端和 Claude Code 里它们是“前进一个词”“后退一个词”“删除一个词”，Mac 上把 Option 当 Alt 以后会经常按到。
 
 Claude Code 会话如果停在权限确认、提问或别的对话框上，关掉窗格后它仍然在等；没人回答之前，发给它的消息和回调都排在后面。面板会把这种会话标成 **needs you**：打开它、回答完，排着的内容就进去了。
 
@@ -116,7 +118,12 @@ Claude Code 会话如果停在权限确认、提问或别的对话框上，关�
 
 - macOS 自带的“终端”：设置 → 描述文件 → 键盘，勾选“将 Option 键用作 Meta 键”。
 - iTerm2：Settings → Profiles → Keys，把 Left Option key 设成 `Esc+`。
+- Ghostty：配置文件里加 `macos-option-as-alt = left`。
+- WezTerm：`config.send_composed_key_when_left_alt_is_pressed = false`。
+- Alacritty：`[window]` 下加 `option_as_alt = "OnlyLeft"`。
+- Kitty：`macos_option_as_alt left`。
 
+这些写法都只改左边的 Option，右边的 Option 照常输入 `é`、`ü` 这类字符。
 没改之前，用面板里的 `Ctrl+Q` 离开或结束。
 
 要停止某个会话，在面板里选中它按 `s`：进程停止，对话保留。

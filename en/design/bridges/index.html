@@ -1404,6 +1404,69 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#16-直连和群聊0161维护者已确认-2026-12-16" class="md-nav__link">
+    <span class="md-ellipsis">
+      16. 直连和群聊（0.16.1，维护者已确认 2026-12-16）
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#17-群里互相-" class="md-nav__link">
+    <span class="md-ellipsis">
+      17. 群里互相 @
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#18-招呼自愈群名更新" class="md-nav__link">
+    <span class="md-ellipsis">
+      18. 招呼自愈、群名更新
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#19-话题归属以最后一条公告为准" class="md-nav__link">
+    <span class="md-ellipsis">
+      19. 话题归属：以最后一条公告为准
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#20-群资源" class="md-nav__link">
+    <span class="md-ellipsis">
+      20. 群资源
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#21-经群建立直连你同意后才交换" class="md-nav__link">
+    <span class="md-ellipsis">
+      21. 经群建立直连（你同意后才交换）
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#22-验收0161" class="md-nav__link">
+    <span class="md-ellipsis">
+      22. 验收（0.16.1）
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1942,6 +2005,146 @@
 <td>T8</td>
 <td>没开话题的会话 <code>reins send me@</code></td>
 <td>照旧发私聊</td>
+</tr>
+</tbody>
+</table>
+<h2 id="16-直连和群聊0161维护者已确认-2026-12-16">16. 直连和群聊（0.16.1，维护者已确认 2026-12-16）<a class="headerlink" href="#16-直连和群聊0161维护者已确认-2026-12-16" title="Permanent link">&para;</a></h2>
+<p>两台机器之间有两种通道，文档和输出里一律这样叫：</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>直连</th>
+<th>群聊</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>是什么</td>
+<td><code>reins link</code> 配对（SSH 或共享目录）</td>
+<td>各台机器的机器人在同一个 Telegram 群里</td>
+</tr>
+<tr>
+<td>可信度</td>
+<td>配对密钥签名</td>
+<td>没有签名，靠群里只有你本人和你的机器人（Telegram 认证账号）</td>
+</tr>
+<tr>
+<td>你看得到吗</td>
+<td>看不到</td>
+<td>看得到</td>
+</tr>
+</tbody>
+</table>
+<p>“你和机器人的私聊”是第 4–6 节的 Telegram 私聊，不叫直连。Telegram 不允许机器人私聊机器人。</p>
+<p><code>reins send 名字@机器</code> 的选路不变（第 13.4 节）：直连能用走直连，没有直连或断开 60 秒以上走群聊。<code>reins link list</code> 给每台机器标明现在走哪条。</p>
+<p>调试时发现的问题（2026-12-16，群“后勤委员会”）：ubuntu3 和 lizhi-ms 的机器人进群时互相打的招呼没送到，两边都以为只有自己在群里，于是都回 General，并且都认为话题“金融部”归自己。本节到第 20 节修这些问题并补上群里的协作。</p>
+<h2 id="17-群里互相-">17. 群里互相 @<a class="headerlink" href="#17-群里互相-" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>会话在群里说话：</strong> <code>reins send group@&lt;bridge&gt; -m ...</code>。回复（<code>reins reply</code>）接在原消息后面；新消息发在会话自己的话题里（没有就建），秘书发在 General。群没开话题时发在群里。</li>
+<li><strong>谁算在跟本机说话：</strong> 已认识的机器人在已接受的群里发的消息，正文任意位置 @ 了本机机器人，或者回复了本机机器人发的消息。招呼、中转、话题公告、资源和配对这些机器读的消息先按各自规则处理，不算对话。</li>
+<li><strong>你本人的消息：</strong> 正文 @ 了某些机器人时，送到被 @ 的那几台机器（话题归本机会话的给那个会话，否则给秘书），不再只给负责 General 的机器；没 @ 任何机器人时照旧（第 15 节）。</li>
+<li><strong>送到哪个会话：</strong> 话题归本机会话 → 那个会话；其余（General、别的机器的话题、未分配话题）→ 秘书。</li>
+<li><strong>送到会话的样子：</strong> 寄件方 <code>group@&lt;bridge&gt;</code>，正文前一行说明是谁在哪里说的：<code>[群 后勤委员会 · #金融部 · @quant_managebot（ubuntu3）]</code>。会话 <code>reins reply</code> 就回到群里那条消息后面，可以再 @ 回去。</li>
+<li><strong>@ 的识别：</strong> 纯文本里的 <code>@用户名</code> 和 Telegram 的 mention 标记都算，不分大小写，位置不限。机器人发的富文本（<code>rich_message</code>）没有 <code>text</code> 字段，从它的块里取出文字和 mention。<code>reins send</code> 生成的中转消息也不再要求 <code>/m@</code> 在开头。</li>
+<li><strong>防止停不下来：</strong> 回复链上 <code>hop</code> 逐层加一：对方回复本机发的消息时，<code>hop</code> = 本机那条的 <code>hop</code> + 1，超过上限拒收并告警。另外照旧有对话每分钟、寄件方每分钟、收发对每小时和每群每分钟 20 条的上限。</li>
+</ul>
+<h2 id="18-招呼自愈群名更新">18. 招呼自愈、群名更新<a class="headerlink" href="#18-招呼自愈群名更新" title="Permanent link">&para;</a></h2>
+<ul>
+<li>本机机器人在已接受的群里看到一个没认识的机器人发言（不是陌生人拉进来的），就给它打一次招呼，同一个机器人每小时最多一次。对方回招呼后两边就认识了，漏掉的招呼下次任何一方说话就补上。</li>
+<li>招呼里多带一项本机的资源清单（第 19 节）。</li>
+<li><code>reins group sync</code>：手动向群里每个认识的机器人打一次招呼（停机超过一天后用）。</li>
+<li>群改名后，下一条消息到达时更新记下的群名。</li>
+</ul>
+<h2 id="19-话题归属以最后一条公告为准">19. 话题归属：以最后一条公告为准<a class="headerlink" href="#19-话题归属以最后一条公告为准" title="Permanent link">&para;</a></h2>
+<ul>
+<li>话题交给某个会话时（自动建话题、<code>reins bridge assign</code>），那台机器的机器人在话题里发一条公告“此话题现在归 cfo（lizhi-ms）”。</li>
+<li>每台机器都按群里最新的一条公告认归属：本机看到一条已认识机器发的公告（消息编号比本机记下的那条大），就把这个话题记成“归那台机器”，本机原来绑定的会话失去这个话题，并收到一条说明。本机自己的公告也记下编号，比较时一视同仁。</li>
+<li>你用说话指派：在群里跟秘书说“金融部交给 lizhi-ms 的 analyst”。目标在本机，秘书运行 <code>reins bridge assign</code>；目标在别的机器，秘书在群里 @ 那台机器的机器人（或 <code>reins send</code> 给那边的秘书）转告，由那边运行 <code>reins bridge assign</code>，公告一发，各台机器都跟着改。</li>
+<li><code>reins bridge assign</code> 不再限于未分配的话题：已归别的机器的话题也能指派给本机会话，公告后对方自动放手。</li>
+</ul>
+<h2 id="20-群资源">20. 群资源<a class="headerlink" href="#20-群资源" title="Permanent link">&para;</a></h2>
+<p>群里所有机器、所有会话共用的一组文档：群规范、话题记忆和共享文件。</p>
+<ul>
+<li><strong>名字：</strong> <code>rules</code> 是群规范，<code>topic-&lt;话题编号&gt;</code> 是那个话题的话题记忆，其余随意（字母、数字、中文、<code>-_.</code>，最长 64 个字符）。</li>
+<li><strong>原件在群里：</strong> 每个版本是“群资源”话题里的一条文件消息（没开话题的群发在群里），说明第一行是 <code>#群资源 名字</code>，第二行是机器读的 <code>reins-resource {...}</code>（名字、sha256、谁发的）。版本号就是这条消息的编号，群里所有机器看到的一样，后发的大，不会撞。</li>
+<li><strong>每台机器存一份：</strong> 机器人看到资源消息就下载到 <code>link/resources/&lt;群&gt;/&lt;名字&gt;/&lt;版本&gt;</code>，并更新 <code>index.json</code>。会话读本地副本，不用连 Telegram。</li>
+<li><strong>你上传：</strong> 在群里发一个文件，说明写 <code>#群资源 名字</code>（或 <code>#资源 名字</code>），就是发布或更新这份资源。只收文本文件（UTF-8），最大 1 MB。</li>
+<li><strong>会话发布：</strong> <code>reins group put 名字 --file 文件</code>（或 <code>-m 文本</code>）。<code>reins group put memory ...</code> 是本会话话题的话题记忆。</li>
+<li><strong>群规范要你同意：</strong> 你发的版本直接生效；机器人发的版本是“待同意”，你回复那条文件消息“同意”（或 <code>approve</code>）后生效。会话读到的是最新一份已同意的版本，待同意的另外列出。</li>
+<li><strong>会话怎么读：</strong> <code>reins group resources</code> 列出全部（名字、版本、谁发的、是否已同意、本地路径）；<code>reins group show 名字</code> 输出内容。群消息送到会话时，说明行后面附上群规范和本话题记忆的路径。</li>
+<li><strong>补齐：</strong> 招呼里带着资源清单（名字 → 版本）。负责 General 的机器收到招呼，发现对方缺的或旧的，就在“群资源”话题里重发那几份（重发是新消息、新版本号，内容的 sha256 相同的不算新内容）。所有机器的副本都丢了的话，你在 Telegram 里把文件消息转发回“群资源”话题即可。</li>
+<li><strong>可信度：</strong> 和群消息一样没有签名：群规范只认你发的或你同意过的版本，其余都当作参考信息。</li>
+</ul>
+<h2 id="21-经群建立直连你同意后才交换">21. 经群建立直连（你同意后才交换）<a class="headerlink" href="#21-经群建立直连你同意后才交换" title="Permanent link">&para;</a></h2>
+<ol>
+<li>一台机器发起：<code>reins link connect --via-group 机器名 --ssh 本机SSH地址</code> 或 <code>--dir 共享目录 [--via 主机]</code>。机器人在 General 里 @ 对方机器人，问你：“ubuntu3 想和 lizhi-ms 建直连（SSH），回复这条消息‘同意’。”这时不带地址，也不带配对码。</li>
+<li>你回复“同意”。只认你本人；其他人或机器人说的不算。10 分钟内没同意就作废。</li>
+<li>同意后才交换：</li>
+<li>SSH：发起方把 SSH 地址发给对方，对方运行 <code>reins link connect 地址</code>。</li>
+<li>共享目录：两边各发一个 Diffie-Hellman 公开数（RFC 3526 2048 位组，标准库 <code>pow</code>），算出同一个配对密钥；发起方用这个密钥在共享目录里建配对，对方用同一个密钥加入。配对密钥本身从不出现在群里。</li>
+<li>结果在群里告诉你：成功了写“已直连”；失败了写原因（SSH 连不上、目录看不到……）和该跑的命令。没配上之前照旧走群聊。</li>
+<li>Reins 不改任何一方的 <code>authorized_keys</code>。</li>
+</ol>
+<h2 id="22-验收0161">22. 验收（0.16.1）<a class="headerlink" href="#22-验收0161" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>编号</th>
+<th>场景</th>
+<th>期望</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>H1</td>
+<td>两个机器人互不认识，其中一个在群里说话</td>
+<td>另一个给它打招呼，两边互相认识；一小时内不重复打</td>
+</tr>
+<tr>
+<td>H2</td>
+<td>会话 <code>reins send group@&lt;bridge&gt;</code> @ 另一台机器的机器人</td>
+<td>对方秘书（或话题会话）收到，寄件方 <code>group@&lt;bridge&gt;</code>；回复接在群里那条后面</td>
+</tr>
+<tr>
+<td>H3</td>
+<td>你在 General 里 @ 某台机器的机器人</td>
+<td>只有被 @ 的机器收到</td>
+</tr>
+<tr>
+<td>H4</td>
+<td>两台机器的会话互相自动回复</td>
+<td>到 <code>hop</code> 上限拒收、告警</td>
+</tr>
+<tr>
+<td>H5</td>
+<td>别的机器在本机会话的话题里发公告</td>
+<td>本机放手，会话收到说明</td>
+</tr>
+<tr>
+<td>H6</td>
+<td>你上传 <code>#群资源 rules</code> 文件</td>
+<td>每台机器都存下，<code>reins group show rules</code> 一样</td>
+</tr>
+<tr>
+<td>H7</td>
+<td>会话 <code>reins group put rules</code></td>
+<td>待同意；你回复“同意”后生效</td>
+</tr>
+<tr>
+<td>H8</td>
+<td>新机器进群</td>
+<td>招呼后负责 General 的机器重发它缺的资源</td>
+</tr>
+<tr>
+<td>H9</td>
+<td><code>reins link connect --via-group B --dir D</code></td>
+<td>你同意前群里没有地址和密钥；同意后两边配对成功，群里有结果</td>
+</tr>
+<tr>
+<td>H10</td>
+<td>群改名</td>
+<td><code>reins bridge list</code> 显示新名字</td>
 </tr>
 </tbody>
 </table>

@@ -359,7 +359,8 @@ class EnvelopeTests(MessageTestCase):
         item = self.send(self.codex, "reviewer", "--subject", "Plain subject", "--message", "the body text")
         callback = self.callback(item)
         [read] = [line for line in callback["prompt"].splitlines() if line.startswith("Read: ")]
-        self.assertIn(f"readmsg {item['callback']}", read)
+        self.assertIn("readmsg", read)  # quoted for the shell of this system (PowerShell on Windows)
+        self.assertIn(item["callback"], read)
         details = Path(callback["prompt_details_path"]).read_text(encoding="utf-8")
         for reference in (item["callback"], item["id"]):
             code, out, _ = self.reins(self.claude, "readmsg", reference)

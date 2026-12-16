@@ -34,7 +34,7 @@ from ..core.messages import Refused
 from ..runtime import worker_command
 from ..store import link
 from ..store import records as queue_store
-from . import chat, link_sync, rooms, telegram
+from . import chat, link_sync, resources, rooms, telegram
 
 PAIRING_SECONDS = 600
 STRANGER_ALERT_SECONDS = 86400
@@ -156,13 +156,22 @@ def spool(queue: Path, name: str, bot: telegram.Telegram, identity: str, item: M
         return  # answered already: too big, or a kind not passed on
     text = str(item.get("text") or "")
     if not attachments and not text.strip():
-        bot.send(room, UNSUPPORTED, own_id, extra.get("topic"))
+        if not extra.get("from_bot"):  # never answer another bot: two bots could answer each other forever
+            bot.send(room, UNSUPPORTED, own_id, extra.get("topic"))
         return
     record = {"kind": "message", "bot": identity, "update_id": item["update"], "message_id": own_id,
               "text": text, "attachments": attachments, "reply_to": item.get("reply_to"), "date": item.get("date"),
               **extra}
     link.spool_write(link.inbound(queue, name), f"u-{item['update']}.json",
                      json.dumps(record, ensure_ascii=False).encode("utf-8"))
+
+
+def notice(queue: Path, name: str, session: str, subject: str, body: str) -> None:
+    """A note from Reins for a session here (a topic it lost, a pairing done); the tower admits it."""
+    link.spool_write(link.inbound(queue, name), f"n-{time.time_ns()}.json",
+                     json.dumps({"kind": "notice", "bot": str((link.load_bridge(queue, name) or {}).get("bot_id")),
+                                 "session": session, "subject": subject, "body": body},
+                                ensure_ascii=False).encode("utf-8"))
 
 
 TEAM_USAGE = "Use /assign NAME COORDINATOR, /release NAME or /team (names here, or NAME@MACHINE)."
@@ -298,9 +307,20 @@ def _topic(queue: Path, name: str, bot: telegram.Telegram, record: Mapping[str, 
                 state["topics"][rooms._key(room, topic)] = {"room": room, "topic": topic, "session": session,
                                                              "title": session, "at": time.time()}
             rooms._update(queue, name, bind)
-            bot.send(room, ANNOUNCE.format(session=session, machine=rooms.identity(queue)[1]), None, topic)
+            announce(queue, name, bot, room, topic, str(session))
     save(dict(progress, topic=topic))
     return topic
+
+
+def announce(queue: Path, name: str, bot: telegram.Telegram, room: object, topic: object, session: str) -> None:
+    """Say in the topic that it is ``session``'s now, and remember the note's number: the latest note in a topic
+    decides whose it is, on every machine (section 19)."""
+    ids = bot.send(room, ANNOUNCE.format(session=session, machine=rooms.identity(queue)[1]), None, topic)
+    def mark(state: dict) -> None:
+        binding = state["topics"].get(rooms._key(room, topic))
+        if binding is not None and binding.get("session") == session and ids:
+            binding["announced"] = max(int(binding.get("announced") or 0), int(ids[0]))
+    rooms._update(queue, name, mark)
 
 
 def _close_topic(queue: Path, name: str, room: object, topic: object) -> None:
@@ -367,15 +387,32 @@ def send_once(queue: Path, name: str, bot: telegram.Telegram, identity: str) -> 
         except (OSError, ValueError):
             link.spool_remove(path)
             continue
-        if record.get("kind") in ("mark", "notice"):  # best effort: never retried, never an error
-            if record["kind"] == "mark":
-                bot.mark(record.get("room"), record.get("message_id"))
-            else:
-                try:
-                    bot.send(record.get("room"), str(record.get("text") or ""), None, record.get("topic"))
-                except chat.ChatError as exc:
-                    if not exc.permanent:
-                        raise
+        if record.get("kind") in ("mark", "notice", "announce"):  # best effort: never retried, never an error
+            try:
+                if record["kind"] == "mark":
+                    bot.mark(record.get("room"), record.get("message_id"))
+                elif record["kind"] == "announce":
+                    announce(queue, name, bot, record.get("room"), record.get("topic"), str(record.get("session")))
+                else:
+                    ids = bot.send(record.get("room"), str(record.get("text") or ""), record.get("reply_to"),
+                                   record.get("topic"))
+                    if record.get("ask") and ids:  # a pairing question: the person's answer to it counts
+                        from . import group_pairing
+                        group_pairing.asked(queue, name, str(record["ask"]), ids[0])
+            except chat.ChatError as exc:
+                if not exc.permanent:
+                    raise
+            link.spool_remove(path)
+            count += 1
+            continue
+        if record.get("kind") == "resource":  # a resource to publish in the room (section 20)
+            try:
+                resources.publish(queue, name, bot, identity, record)
+            except chat.ChatError as exc:
+                if not exc.permanent:
+                    raise
+                rooms._alert(queue, name, f"resource-{record.get('name')}",
+                             f"the resource {record.get('name')} could not be posted in the group: {exc}")
             link.spool_remove(path)
             count += 1
             continue

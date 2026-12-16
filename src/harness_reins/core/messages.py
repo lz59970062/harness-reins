@@ -200,6 +200,10 @@ def sender_text(message: Mapping[str, object]) -> str:
     harness = sender.get("harness") if isinstance(sender, Mapping) else None
     local = message.get("local")
     bridge = local.get("bridge") if isinstance(local, Mapping) else None
+    group_bot = local.get("from_bot") if isinstance(local, Mapping) else None
+    if isinstance(bridge, str) and isinstance(name, str) and isinstance(group_bot, Mapping):
+        return (f"{name}@{bridge} (Telegram group: @{group_bot.get('bot')} of machine {group_bot.get('machine')}, "
+                "another machine's agent, not your user)")
     if isinstance(bridge, str) and isinstance(name, str):
         return f"{name}@{bridge} (Telegram, your user)"
     peer = local.get("peer") if isinstance(local, Mapping) else None
@@ -210,9 +214,10 @@ def sender_text(message: Mapping[str, object]) -> str:
 
 
 def from_user(message: Mapping[str, object]) -> bool:
-    """Whether a message came from the user themself, through a paired bridge chat."""
+    """Whether a message came from the user themself, through a paired bridge chat: not another machine's bot
+    speaking in a group, which arrives through the bridge too."""
     local = message.get("local")
-    return isinstance(local, Mapping) and isinstance(local.get("bridge"), str)
+    return isinstance(local, Mapping) and isinstance(local.get("bridge"), str) and not local.get("from_bot")
 
 
 def from_coordinator(message: Mapping[str, object]) -> Optional[str]:

@@ -40,6 +40,15 @@ def connect(args: argparse.Namespace) -> int:
     queue = _queue(args)
     queue_store.ensure_daemon_dirs(queue)
     try:
+        if getattr(args, "via_group", None):
+            from ..engine import group_pairing
+            if args.host or args.code or args.standing or args.on_start:
+                raise Refused("invalid_record", "--via-group takes --ssh DEST or --dir DIR [--via HOST], nothing else")
+            print(group_pairing.ask(queue, linkwire.validate_alias(args.via_group), ssh=args.ssh,
+                                    directory=args.dir, via=args.via))
+            return 0
+        if getattr(args, "ssh", None):
+            raise Refused("invalid_record", "--ssh goes with --via-group: how the other machine reaches this one")
         if args.dir and args.host:
             raise Refused("invalid_record", "give either an SSH host or --dir, not both")
         if args.via and not args.dir:
@@ -137,6 +146,29 @@ def _is_alias(text: str) -> bool:
         return False
 
 
+def _met(queue: Path) -> list:
+    """(bridge, machine) for every machine a bridge's bot met in a group."""
+    from ..store import link
+    found = []
+    for bridge in link.bridges(queue):
+        state = link.load_rooms(queue, str(bridge["name"]))
+        found += [(str(bridge["name"]), machine) for machine in state["machines"].values()]
+    return found
+
+
+def _channel(queue: Path, alias: str, peer: dict) -> str:
+    """Which way a message to ``alias`` goes now: the direct link, or the group while that is down."""
+    import time
+    from ..engine import messages
+    if peer.get("state") != "active":
+        return ""
+    if not messages._link_down(queue, alias, time.time()):
+        return "direct link"
+    route = messages._room_route(queue, alias, str(peer.get("node")))
+    return (f"the group of the {route['bridge']} bridge (the direct link has failed for over a minute)" if route
+            else "waiting: the direct link is down and no group reaches it")
+
+
 def list_peers(args: argparse.Namespace) -> int:
     from ..engine import link_sync
     from ..store import link
@@ -161,7 +193,21 @@ def list_peers(args: argparse.Namespace) -> int:
             "problem": link_sync.problem(queue, alias),
             "last_ok": max((str(value) for key, value in status.items() if key.endswith("_ok_at")), default=None),
             "joined_with_code": bool(peer.get("join")), "known_as": peer.get("known_as"),
+            "channel": _channel(queue, alias, peer),
         })
+    paired = {row.get("node") for row in rows} | {row.get("alias") for row in rows}  # a pending one has no node yet
+    groups = [{"alias": machine.get("name"), "node": machine.get("node"), "state": "group",
+               "bot": machine.get("bot"), "bridge": bridge_name, "channel": "group"}
+              for bridge_name, machine in _met(queue)
+              if machine.get("node") not in paired and machine.get("name") not in paired]
+    if args.json:
+        print(json.dumps(rows + groups, ensure_ascii=False, indent=2))
+        return 0
+    for row in groups:
+        print(f"{row['alias']:<16} group    no direct link; messages go through the group of the {row['bridge']} "
+              f"bridge (@{row['bot']}). To pair directly: reins link connect --via-group {row['alias']} ...")
+    if groups and not rows:
+        return 0
     if args.json:
         print(json.dumps(rows, ensure_ascii=False, indent=2))
         return 0
@@ -185,6 +231,8 @@ def list_peers(args: argparse.Namespace) -> int:
         if row["joined_with_code"]:
             how += ", joined with the join code"
         print(f"{row['alias']:<16} {row['state']:<8} {how}  {row['where']}")
+        if row["channel"]:
+            print(f"    now: {row['channel']}")
         if row["known_as"]:
             print(f"    it calls this machine {row['known_as']}")
         if row["state"] == "pending":
@@ -308,6 +356,12 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     connect_parser.add_argument("--as", dest="rule", metavar="RULE",
                                 help="With --on-start: how the main machine names each copy, e.g. 'gpu-{n}' "
                                      "({n}: the next free number, {host}: its host name; default node-{n})")
+    connect_parser.add_argument("--via-group", metavar="MACHINE",
+                                help="Ask in the Telegram group where this machine met MACHINE's bot; once you "
+                                     "answer the question there with 同意, the two exchange what the pairing needs "
+                                     "(with --ssh or --dir) and pair by themselves")
+    connect_parser.add_argument("--ssh", metavar="DEST",
+                                help="With --via-group: the SSH destination MACHINE reaches this machine at")
     connect_parser.add_argument("--queue-dir", help="Wakeup queue directory")
     list_parser = actions.add_parser("list", help="Paired machines, their sessions and whether messages get through")
     list_parser.add_argument("--json", action="store_true", help="Print JSON")

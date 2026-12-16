@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.16.1 — 2026-12-16
+
+- **Talk in the group.** Sessions on different machines now talk to each other in the Telegram group, in front of
+  you: `reins send group@BRIDGE` speaks there, and an @ of another machine's bot anywhere in the text (not only at
+  the start) reaches that machine's secretary, or the session whose topic it is, whose `reins reply` answers under it.
+  When you @ a bot, only that machine takes the message. Answers between bots count `hop`, so a chain stops at the
+  limit. Bot messages sent as rich text are read too.
+- **Greetings heal themselves.** Two bots whose greetings went missing (both answered General and both claimed the
+  same topic) now greet each other the next time either speaks, at most once an hour; `reins group sync` greets by
+  hand. A renamed group shows its new name in `reins bridge list`.
+- **Topics follow the latest note.** Whose a topic is now follows the newest "This topic now belongs to ..." note in
+  it, on every machine; a session that loses its topic is told. `reins bridge assign` can take back a topic another
+  machine had; for a session on another machine, ask that machine's secretary.
+- **Group resources.** Group rules (`rules`), topic memories (`topic-ID`) and shared files: the original is a file
+  message in the group's "群资源" topic, and every machine keeps a copy. Upload a text file with the caption
+  `#群资源 NAME`, or run `reins group put NAME`; read with `reins group resources` and `reins group show`. Rules a
+  session posts wait for your 同意. A machine that greets gets the resources it lacks; messages from the group point
+  at the rules and the topic's memory.
+- **Pair directly through the group.** `reins link connect --via-group MACHINE --ssh DEST` (or `--dir DIR`) asks in
+  the group; only after you answer 同意 do the machines exchange the address and key (a shared folder's key by
+  Diffie-Hellman, never posted) and pair. `reins link list` shows whether each machine goes direct or through the
+  group.
+- The guide recommends giving group bots only "Manage Topics" among the admin rights.
+- **Reading a message no longer asks for approval.** A message's `Read:` line is now `reins readmsg ID`, a read-only command that prints its text, and `reins setup` allows it in Claude Code next to `reins ack`. Agents used to open the file under `~/.reins` with a shell command of their own, which Claude Code asked about every time. Run `reins setup --force` once for the new allow rule.
+
 ## 0.16.0 — 2026-12-14
 
 - **A Telegram group as headquarters.** Add your bots to one group and machines and sessions meet there:

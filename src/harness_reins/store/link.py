@@ -463,7 +463,7 @@ def load_rooms(queue: Path, name: str) -> dict[str, dict]:
     """A bridge's rooms (section 13): ``rooms`` it accepted, ``machines`` met there, ``topics`` and who has them.
     Written under the link lock, by _bridge-sync and the tower."""
     record = load_record(bridge_path(queue, name).with_suffix(".rooms.json")) or {}
-    return {key: dict(record.get(key) or {}) for key in ("rooms", "machines", "topics", "strangers")}
+    return {key: dict(record.get(key) or {}) for key in ("rooms", "machines", "topics", "strangers", "greeted", "asks")}
 
 
 def save_rooms(queue: Path, name: str, record: dict[str, dict]) -> None:

@@ -436,7 +436,7 @@ class MessageFlowTests(BridgeTestCase):
     def test_wrong_recipient_and_unpaired_are_refused(self):
         code, _, err = self.reins(self.secretary, "send", "boss@sec", "-m", "x")
         self.assertEqual(code, 2)
-        self.assertIn("reaches only me@sec", err)
+        self.assertIn("reaches me@sec", err)
 
     def test_wake_never_keeps_closed_sessions_closed(self):
         self.connect("--wake", "never")

@@ -122,11 +122,13 @@ def render(request: Mapping[str, object], details_path: Path, ack_command: str) 
 
 
 def render_message(message: Mapping[str, object], request_id: str, details_path: Path, ack_command: str,
-                   reply_command: str | None, *, keep_listening: bool = False) -> str:
-    """A message's envelope. The body stays in the details file; every field here was validated."""
+                   reply_command: str | None, *, keep_listening: bool = False,
+                   read_command: str | None = None) -> str:
+    """A message's envelope. The body stays in the details file, which ``read_command`` prints (one command a
+    harness can allow once, instead of a file outside the project); every field here was validated."""
     lines = [f"[reins-msg] {request_id}", f"From: {messages.sender_text(message)}",
              f"Subject: {message['subject']}", f"Thread: {message['thread']} (hop {message['hop']})",
-             f"Read: {details_path} ("
+             f"Read: {read_command or details_path} ("
              + ("written by your user in their paired Telegram chat" if messages.from_user(message)
                 else f"from @{messages.from_coordinator(message)}, your coordinator, which speaks for your user"
                 if messages.from_coordinator(message)

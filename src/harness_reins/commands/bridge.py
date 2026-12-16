@@ -118,9 +118,14 @@ def list_bridges(args: argparse.Namespace) -> int:
             for machine in row["machines"].values():
                 if machine.get("room") == room.get("id"):
                     print(f"      machine {machine.get('name')} through @{machine.get('bot')}")
+            if not any(machine.get("room") == room.get("id") for machine in row["machines"].values()):
+                print("      no other machine met here yet (each greets a bot it has not met when that bot speaks)")
             for topic in row["topics"].values():
                 if topic.get("room") == room.get("id"):
-                    owner = (f"{topic['session']} here" if topic.get("session") else "another machine")
+                    elsewhere = row["machines"].get(str(topic.get("elsewhere"))) or {}
+                    owner = (f"{topic['session']} here" if topic.get("session") else
+                             "not assigned yet" if topic.get("unassigned") else
+                             f"a session on {elsewhere.get('name') or 'another machine'}")
                     print(f"      topic {topic.get('title') or topic.get('topic')} ({topic.get('topic')}) -> {owner}"
                           f"{', closed' if topic.get('closed') else ''}")
     return 0
@@ -158,6 +163,9 @@ def assign(args: argparse.Namespace) -> int:
     room_text, _, topic_text = args.topic.rpartition(":")
     guard = link.lock(queue)
     try:
+        if "@" in args.session:
+            raise Refused("invalid_record", f"{args.session} is on another machine: ask that machine's secretary (@ its "
+                                            "bot in the group, or reins send), and it runs reins bridge assign there")
         if link.load_session(queue, args.session) is None:
             raise Refused("unknown_name", f"no session is named {args.session} here; register it first")
         found = []
@@ -172,9 +180,6 @@ def assign(args: argparse.Namespace) -> int:
             raise Refused("unknown_name", "no forum group with that topic reaches this machine" if not found else
                                           "several forum groups reach this machine; give the topic as ROOM:TOPIC")
         name, state, room = found[0]
-        if not rooms.owns_general(queue, name, room, link.node_id(queue)):
-            raise Refused("invalid_record", "another machine answers General in that group, so it gives out the "
-                                            "topics there; ask its secretary")
         topic = next((value["topic"] for value in state["topics"].values()
                       if value.get("room") == room and str(value.get("topic")) == topic_text), None)
         if topic is None:
@@ -183,16 +188,16 @@ def assign(args: argparse.Namespace) -> int:
             except ValueError:
                 raise Refused("invalid_record", f"{args.topic} is not a topic id") from None
         key = rooms._key(room, topic)
-        if state["topics"].get(key, {}).get("elsewhere"):
-            raise Refused("invalid_record", "another machine's bot made that topic; assign it on that machine")
-        # A session has at most one topic: giving it this one takes away the one it had.
+        # A session has at most one topic: giving it this one takes away the one it had. A topic another machine
+        # has is taken too: the note posted below is the latest one there, so every machine follows it (section 19).
         state["topics"] = {k: v for k, v in state["topics"].items() if v.get("session") != args.session or k == key}
-        title = state["topics"].get(key, {}).get("title")
-        state["topics"][key] = {"room": room, "topic": topic, "session": args.session, "title": title, "at": time.time()}
+        earlier = state["topics"].get(key, {})
+        state["topics"][key] = {"room": room, "topic": topic, "session": args.session, "title": earlier.get("title"),
+                                "announced": earlier.get("announced"), "at": time.time()}
         link.save_rooms(queue, name, state)
-        notice = bridge_sync.ANNOUNCE.format(session=args.session, machine=linkwire.own_alias())
         link.spool_write(link.outbox(queue, name), f"k-topic-{time.time_ns()}.json",
-                         json.dumps({"kind": "notice", "room": room, "topic": topic, "text": notice}).encode("utf-8"))
+                         json.dumps({"kind": "announce", "room": room, "topic": topic,
+                                     "session": args.session}).encode("utf-8"))
     except Refused as error:
         return _refused(error)
     finally:

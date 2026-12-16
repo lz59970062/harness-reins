@@ -495,12 +495,16 @@ def _send_remote(queue: Path, args: argparse.Namespace, name: str, alias: str, *
 # inbound/<bridge>/ and is admitted like any message; what a session sends them waits in outbox/<bridge>/ for
 # _bridge-sync, which reports back with a receipt file.
 
+GROUP = "group"  # group@<bridge>: the bridge's group, where every machine's bot reads (section 17)
+
+
 def _paired_bridge(queue: Path, name: str, bridge_name: str) -> dict[str, object]:
     bridge = link.load_bridge(queue, bridge_name)
     if bridge is None:
         raise rules.Refused("unknown_peer", f"no bridge is named {bridge_name}; nothing was sent")
-    if name != bridge.get("as"):
-        raise rules.Refused("unknown_name", f"the {bridge_name} bridge reaches only {bridge.get('as')}@{bridge_name}; "
+    if name not in (bridge.get("as"), GROUP):
+        raise rules.Refused("unknown_name", f"the {bridge_name} bridge reaches {bridge.get('as')}@{bridge_name} (you, "
+                                            f"privately or in your topic) and {GROUP}@{bridge_name} (the group); "
                                             "nothing was sent")
     if bridge.get("chat") is None:
         raise rules.Refused("unknown_peer", f"the {bridge_name} bridge is not paired yet: send its bot the /pair "
@@ -575,9 +579,11 @@ def _send_bridge(queue: Path, args: argparse.Namespace, name: str, bridge_name: 
             os.chmod(copy, 0o600)
             copies.append(str(copy))
         message["attachments"] = [Path(item).name for item in copies]
+        place = (_group_placement(queue, bridge, sender_name, parent) if name == GROUP
+                 else _placement(queue, bridge, sender_name, parent))
         wire = json.dumps({"id": message["id"], "text": text, "attachments": copies,
                            "reply_to": parent["local"].get("telegram_message_id") if parent else None,
-                           **_placement(queue, bridge, sender_name, parent)}, ensure_ascii=False)
+                           **place}, ensure_ascii=False)
         _count(queue, thread, rates, sender, label, now)
         record = dict(message, sent={"bridge": bridge_name, "state": "queued", "at": now, "code": None,
                                      "reason": None, "wire": wire})
@@ -616,6 +622,28 @@ def _placement(queue: Path, bridge: Mapping[str, object], sender: Optional[str],
     return {"room": room, "topic": None, "create_topic": sender}
 
 
+def _group_placement(queue: Path, bridge: Mapping[str, object], sender: Optional[str],
+                     parent: Optional[Mapping[str, object]]) -> dict[str, object]:
+    """Where group@<bridge> writes: after the message it answers; else in the sender's topic (made when it has
+    none), the secretary and a shell in General; in a group without topics, in the group."""
+    if parent is not None:
+        local = parent["local"]
+        if local.get("room") is None:
+            raise rules.Refused("invalid_record", "that message came privately, so its answer goes privately: reply "
+                                                  f"to {bridge.get('as')}@{bridge['name']}; nothing was sent")
+        return {"room": local["room"], "topic": local.get("topic")}
+    state = link.load_rooms(queue, str(bridge["name"]))
+    accepted = sorted(state["rooms"].values(), key=lambda room: (not (room.get("forum") and room.get("admin")),
+                                                                  float(room.get("since") or 0)))
+    if not accepted:
+        raise rules.Refused("unknown_peer", f"the {bridge['name']} bot is in no group yet: add it to one yourself; "
+                                            "nothing was sent")
+    room = accepted[0]
+    if not (room.get("forum") and room.get("admin")) or not sender or sender == bridge.get("to"):
+        return {"room": room["id"], "topic": None}
+    return _placement(queue, bridge, sender, None) or {"room": room["id"], "topic": None}
+
+
 def _admit_from_bridge(queue: Path, bridge: Mapping[str, object], incoming: Mapping[str, object]) -> None:
     """Admit what the paired person wrote, for the bound session (or a topic's), exactly as `reins send` would."""
     name = str(bridge["name"])
@@ -645,20 +673,28 @@ def _admit_from_bridge(queue: Path, bridge: Mapping[str, object], incoming: Mapp
         parent = link.load_sent(queue, parent_id) if parent_id else None
         limits = link.limits(queue)
         now = time.time()
-        sender = f"{bridge['as']}@{name}"
-        if isinstance(incoming.get("note"), str):  # a topic nobody has yet: said in the text, where it is read
+        from_bot = incoming.get("from_bot") if isinstance(incoming.get("from_bot"), dict) else None
+        # Another machine's bot @ing this one in the group answers to group@<bridge>; the person, to me@<bridge>.
+        as_name = GROUP if from_bot else str(bridge["as"])
+        sender = f"{as_name}@{name}"
+        subject = rules.subject_from(text, sender)  # from their words, not from the note before them
+        if isinstance(incoming.get("note"), str):  # where in the group, or a topic nobody has yet: said in the text
             text = f"[{incoming['note']}]\n{text}"
         message = rules.new_message(
-            node=link.node_id(queue), sender_name=str(bridge["as"]), sender_harness="telegram", to=session,
-            subject=rules.subject_from(text, sender), body=text[:rules.BODY_LIMIT],
+            node=link.node_id(queue), sender_name=as_name, sender_harness="telegram", to=session,
+            subject=subject, body=text[:rules.BODY_LIMIT],
             refs=[{"kind": "path", "path": str(item["path"])} for item in files], wake="resume",
             thread=parent["thread"] if parent else None, in_reply_to=parent["id"] if parent else None,
-            hop=0, ttl_days=limits["ttl_days"], now=now)  # a person's message never counts towards a reply loop
+            # A person's message never counts towards a reply loop; a bot's answer is one more step of it.
+            hop=int(parent["hop"]) + 1 if from_bot and parent else 0, ttl_days=limits["ttl_days"], now=now)
         message["id"] = local_id
         wake = "never" if bridge.get("wake") == "never" else _default_wake(target)
         _admit(queue, message, target, wake=wake, sender=sender, limits=limits, now=now,
                local={"bridge": name, "telegram_message_id": incoming.get("message_id"), "room": room,
-                      "topic": incoming.get("topic"), "mark": "due"})
+                      "topic": incoming.get("topic"), "mark": "due",
+                      # another machine's agent, never the person: not their words nor their approval
+                      **({"from_bot": {"bot": str(from_bot.get("bot")), "machine": str(from_bot.get("machine"))}}
+                         if from_bot else {})})
     finally:
         queue_store.release_owner_lock(guard, remove=False)
 
@@ -730,6 +766,9 @@ def import_bridges(queue: Path) -> None:
                     _admit_relay(queue, bridge, record)
                 elif record.get("kind") == "receipt":
                     _bridge_receipt(queue, bridge, record)
+                elif record.get("kind") == "notice":
+                    team.notice(queue, rules.validate_name(record.get("session")), str(record.get("subject"))[:200],
+                                str(record.get("body"))[:rules.BODY_LIMIT])
             except FileNotFoundError:
                 continue
             except OSError as exc:
@@ -1086,7 +1125,8 @@ def _queue_callback(queue: Path, message: Mapping[str, object], environment: Opt
     prompt = envelope.render_message(
         message, callback, details, dispatch.ack_command(queue, callback),
         (dispatch.session_command(queue, "reply", message_id) + ' --message "..."') if replyable else None,
-        keep_listening=claude_session.live_wait_agent(harness) is not None and not claude_session.hook_delivers(harness))
+        keep_listening=claude_session.live_wait_agent(harness) is not None and not claude_session.hook_delivers(harness),
+        read_command=dispatch.session_command(queue, "readmsg", callback))
     sender = message["from"]
     request: dict[str, object] = {
         "schema": records.CALLBACK_SCHEMA, "id": callback, "created_at": time.time(), "cwd": str(local["cwd"]),
@@ -1143,6 +1183,17 @@ def summary(queue: Path, message: Mapping[str, object]) -> dict[str, object]:
             "thread": message["thread"], "hop": message["hop"], "in_reply_to": message.get("in_reply_to"),
             "created_at": message["created_at"], "expires_at": message["expires_at"], "wake": local["wake"],
             "note": local.get("note")}
+
+
+def read_text(queue: Path, reference: str) -> str:
+    """What `reins readmsg` prints: the message as its session was given it (a note from Reins, then the
+    validated header and the fenced body)."""
+    message = resolve(queue, reference)
+    callback = (message.get("local") or {}).get("callback")
+    details = queue.absolute() / "details" / f"{callback}.md" if isinstance(callback, str) else None
+    if details is not None and details.is_file():
+        return details.read_text(encoding="utf-8")
+    return rules.body_text(message)
 
 
 def resolve(queue: Path, reference: str) -> dict[str, object]:

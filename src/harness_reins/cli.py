@@ -579,6 +579,9 @@ def main() -> int:
     message_show.add_argument("id", help="The message ID or callback ID")
     message_show.add_argument("--json", action="store_true", help="Print JSON")
     message_show.add_argument("--queue-dir", help="Wakeup queue directory")
+    readmsg_parser = sub.add_parser("readmsg", help="Print a message's text (read-only; what its Read: line names)")
+    readmsg_parser.add_argument("id", help="The message ID or callback ID")
+    readmsg_parser.add_argument("--queue-dir", help="Wakeup queue directory")
     message_alerts = message_actions.add_parser("alerts", help="Threads stopped at a limit")
     message_alerts.add_argument("--clear", action="store_true", help="Remove the alerts")
     message_alerts.add_argument("--queue-dir", help="Wakeup queue directory")
@@ -587,6 +590,8 @@ def main() -> int:
     link_commands.add_parsers(sub)
     from .commands import bridge as bridge_commands
     bridge_commands.add_parsers(sub)
+    from .commands import group as group_commands
+    group_commands.add_parsers(sub)
 
     ack_parser = sub.add_parser("ack", help="Mark a daemon callback as successfully received")
     ack_parser.add_argument("--queue-dir", help="Wakeup queue directory")
@@ -715,9 +720,15 @@ def main() -> int:
     if args.mode in ("bridge", "_bridge-sync"):
         from .commands import bridge as bridge_commands
         return bridge_commands.dispatch(args)
+    if args.mode == "group":
+        from .commands import group as group_commands
+        return group_commands.dispatch(args)
     if args.mode in ("link", "_link-box", "_link-sync"):
         from .commands import link as link_commands
         return link_commands.dispatch(args)
+    if args.mode == "readmsg":
+        from .commands import messages as message_commands
+        return message_commands.readmsg(args)
     if args.mode in ("session", "send", "reply", "inbox", "message", "team"):
         from .commands import messages as message_commands
         if args.mode == "team":

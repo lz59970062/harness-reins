@@ -232,7 +232,7 @@ class RelayTests(RoomTestCase):
                                bot=True, username=OTHER_NAME)
         self.sync()
         topic = link.load_rooms(self.queue, "sec")["topics"][f"{ROOM}:88"]
-        self.assertEqual((topic["elsewhere"], topic["unassigned"]), (str(OTHER_BOT), False))
+        self.assertEqual((topic["elsewhere"], bool(topic.get("unassigned"))), (str(OTHER_BOT), False))
 
     def test_another_secretary_answering_in_an_unassigned_topic_does_not_take_it(self):
         self.meet()

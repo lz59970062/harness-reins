@@ -103,10 +103,14 @@ def parse_relay(text: str) -> Optional[dict[str, object]]:
     return dict(meta, subject=lines[3][len("Subject: "):], body=lines[4][1:])
 
 
-def hello_text(address: str, node: str, name: str, since: float) -> str:
-    """A machine telling another bot in the room who it is. ``since``: when it accepted the room."""
-    return f"{address}\n{HELLO_TAG}" + json.dumps({"node": node, "name": name, "since": since},
-                                                   separators=(",", ":"), sort_keys=True)
+def hello_text(address: str, node: str, name: str, since: float,
+               resources: Optional[dict[str, int]] = None) -> str:
+    """A machine telling another bot in the room who it is. ``since``: when it accepted the room;
+    ``resources``: the room's resources it holds, name -> version (section 20)."""
+    body: dict[str, object] = {"node": node, "name": name, "since": since}
+    if resources:
+        body["resources"] = resources
+    return f"{address}\n{HELLO_TAG}" + json.dumps(body, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
 def parse_hello(text: str) -> Optional[dict[str, object]]:
@@ -121,4 +125,15 @@ def parse_hello(text: str) -> Optional[dict[str, object]]:
             or not isinstance(hello.get("since"), (int, float)) or isinstance(hello.get("since"), bool)
             or not math.isfinite(hello["since"]) or not 0 < hello["since"] < 1e11):
         return None
+    held = hello.get("resources")
+    hello["resources"] = ({str(key): value for key, value in held.items() if type(value) is int}
+                          if isinstance(held, dict) else {})
     return hello
+
+
+def addressed_to_all(text: str) -> bool:
+    """A machine-read line for every bot in the room, not one: a hello from `reins group sync`."""
+    return text.startswith(BROADCAST)
+
+
+BROADCAST = "Reins: "

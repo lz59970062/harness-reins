@@ -41,7 +41,7 @@ _UNTRUSTED = "Workspace not trusted"
 # Agent commands a hosted session may run without the auto-mode classifier
 # (design 6.4). Only bookkeeping on callbacks and goals: never `reins run`,
 # which would let any command through, and never a bulk `cancel`.
-AGENT_COMMANDS = ("ack", "goal check", "goal ack")
+AGENT_COMMANDS = ("ack", "readmsg", "goal check", "goal ack")
 # A background resume that has not brought the session up within this long is
 # not tried again: the daemon falls back to a headless resume instead of looping.
 RETRY_AFTER_SECONDS = 180.0

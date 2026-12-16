@@ -74,7 +74,7 @@ def conversation_exists(conversation: str, environment: Mapping[str, str]) -> bo
 # start work (`run`, `agent`, `done`) are left out: follow-up jobs wait for the user's window. Rules match a
 # command's prefix, so nothing is listed whose arguments reach further: `inbox --name` reads another session's
 # inbox and `message alerts --clear` erases limit alerts; the envelope's own message id serves `message show`.
-AGENT_COMMANDS = ("ack", "reply", "send", "wait", "message show", "status", "session list", "goal check",
+AGENT_COMMANDS = ("ack", "readmsg", "reply", "send", "wait", "message show", "status", "session list", "goal check",
                   "goal ack")
 
 

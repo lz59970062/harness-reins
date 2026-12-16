@@ -221,7 +221,13 @@ class Telegram:
         """getUpdates as ``chat`` events, and the cursor after them. ``me``: this bot's (id, username)."""
         updates = self.poll(cursor, timeout)
         ids = [int(update["update_id"]) for update in updates if isinstance(update.get("update_id"), int)]
-        return [item for update in updates for item in to_events(update, me)], (max(ids) + 1 if ids else cursor)
+        items: list[dict[str, object]] = []
+        for update in updates:
+            try:  # one update Reins cannot read is skipped, never left to block every later one
+                items += to_events(update, me)
+            except Exception:  # noqa: BLE001 - whatever a malformed update raises
+                continue
+        return items, (max(ids) + 1 if ids else cursor)
 
 
 def _room_kind(chat_record: dict) -> str:
@@ -273,6 +279,9 @@ def to_events(update: dict, me: Optional[tuple[str, str]] = None) -> list[dict[s
         return [chat.event(chat.TOPIC_REOPENED, number, room=room.get("id"), topic=message.get("message_thread_id"))]
     text = message.get("text") if isinstance(message.get("text"), str) else message.get("caption")
     text = text if isinstance(text, str) else ""
+    mentions: set[str] = set()
+    if not text and isinstance(message.get("rich_message"), dict):  # what a bot sends with sendRichMessage
+        text = _rich_text(message["rich_message"].get("blocks"), mentions).strip()
     reply = message.get("reply_to_message") if isinstance(message.get("reply_to_message"), dict) else None
     # In a topic, a message that answers nothing is sent as a reply to the topic's first message: not a reply.
     if reply is not None and topic is not None and reply.get("message_id") == topic:
@@ -281,8 +290,9 @@ def to_events(update: dict, me: Optional[tuple[str, str]] = None) -> list[dict[s
     else:
         topic_title = None
     reply_sender = (reply.get("from") or {}).get("id") if reply else None
+    mentions.update(name.lower() for name in MENTION.findall(text))
     addressed = (reply_sender is not None and str(reply_sender) == own_id) or (
-        bool(own_name) and (text.split(maxsplit=1) or [""])[0].split("\n")[0].lower() == f"{ADDRESS}{own_name}".lower())
+        bool(own_name) and own_name.lower() in mentions)
     files = []
     photos = message.get("photo")
     if isinstance(photos, list) and photos and isinstance(photos[-1], dict):
@@ -296,7 +306,7 @@ def to_events(update: dict, me: Optional[tuple[str, str]] = None) -> list[dict[s
     if not text.strip() and not files and not unsupported:
         return []  # a service message (a pin, a new title, a renamed topic...): nothing anyone wrote
     return [chat.event(chat.MESSAGE, number, room=room.get("id"), room_kind=_room_kind(room), topic=topic,
-                       forum=bool(room.get("is_forum")),
+                       forum=bool(room.get("is_forum")), title=room.get("title"), mentions=sorted(mentions),
                        topic_title=topic_title, sender=sender.get("id"), sender_bot=bool(sender.get("is_bot")),
                        sender_name=sender.get("username"), message_id=message.get("message_id"), text=text,
                        reply_to=reply.get("message_id") if reply else None, reply_to_sender=reply_sender,
@@ -304,6 +314,35 @@ def to_events(update: dict, me: Optional[tuple[str, str]] = None) -> list[dict[s
 
 
 UNSUPPORTED_KINDS = ("voice", "video", "audio", "sticker", "animation", "video_note")
+MENTION = re.compile(r"(?:(?<=/m)|(?<![A-Za-z0-9_.]))@([A-Za-z][A-Za-z0-9_]{3,31})")  # @name or /m@name, anywhere
+
+
+RICH_DEPTH = 12  # deeper nesting than any real message is not read further
+
+
+def _rich_text(node: object, mentions: set[str], depth: int = 0) -> str:
+    """The words of a rich message's blocks, a block a line; the usernames it mentions go into ``mentions``."""
+    if isinstance(node, str):
+        return node
+    if depth > RICH_DEPTH:
+        return ""
+    if isinstance(node, list):
+        return "".join(_rich_text(item, mentions, depth + 1) for item in node)
+    if not isinstance(node, dict):
+        return ""
+    if node.get("type") == "mention" and isinstance(node.get("username"), str):
+        mentions.add(node["username"].lower())
+    words = _rich_text(node.get("text"), mentions, depth + 1) if "text" in node else ""
+    if isinstance(node.get("code"), str):
+        words += node["code"]
+    inner = "".join(_rich_text(node.get(key), mentions, depth + 1) for key in ("blocks", "items", "rows", "cells") if key in node)
+    label = f"{node['label']} " if isinstance(node.get("label"), str) else ""
+    if "blocks" in node or "items" in node or "rows" in node or "cells" in node:
+        return label + words + ("\n" if words else "") + inner
+    return label + words + ("\n" if node.get("type") in BLOCK_KINDS else "")
+
+
+BLOCK_KINDS = ("paragraph", "heading", "code", "quote", "pre", "blockquote")
 
 
 def split(text: str, limit: int = TEXT_LIMIT) -> list[str]:

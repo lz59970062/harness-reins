@@ -374,6 +374,17 @@ def message_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def readmsg(args: argparse.Namespace) -> int:
+    """`reins readmsg ID`: a message's text, read-only, so a harness can allow it once (no file outside the
+    project to open, no shell to improvise)."""
+    try:
+        text = messages.read_text(_queue(args), args.id)
+    except rules.Refused as error:
+        return _refused(error)
+    sys.stdout.write(text if text.endswith("\n") else text + "\n")
+    return 0
+
+
 @_writes_state
 def message_alerts(args: argparse.Namespace) -> int:
     queue = _queue(args)

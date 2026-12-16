@@ -170,13 +170,13 @@ def _where(via: Optional[str]) -> dict[str, object]:
 
 
 def invite_dir(queue: Path, directory: str, *, alias: Optional[str] = None, wake: str = "resume",
-               via: Optional[str] = None) -> tuple[dict[str, object], str]:
+               via: Optional[str] = None, key: Optional[str] = None) -> tuple[dict[str, object], str]:
     """Offer a pairing in ``directory`` (on SSH host ``via``, if given); the returned code is what the other
-    machine joins with."""
+    machine joins with. ``key``: one both machines worked out already (a pairing agreed in a group)."""
     if not via and not Path(directory).expanduser().is_dir():
         raise Refused("invalid_record", f"{directory} is not a directory on this machine")
     node = _node(queue)
-    pair, key = linkwire.new_pair_id(), linkwire.new_key()
+    pair, key = linkwire.new_pair_id(), key or linkwire.new_key()
     root = _pair_root(directory, pair, via)
     offer = linkwire.signed(key, linkwire.hello(node, linkwire.own_alias(), pair=pair))
     box = dir_mailbox(root, via)

@@ -71,6 +71,7 @@ class RulesAndEnvironmentTests(BackgroundCase):
         rules = background.allow_rules(["/home/u/.reins/bin/reins", "reins"])
         self.assertIn("Bash(/home/u/.reins/bin/reins ack *)", rules)
         self.assertIn("Bash(reins goal check *)", rules)
+        self.assertIn("Bash(reins readmsg *)", rules)
         self.assertFalse(any(" run " in rule or "cancel" in rule for rule in rules))
         self.assertEqual(json.loads(background.settings_argument(["reins"]))["permissions"]["allow"],
                          background.allow_rules(["reins"]))

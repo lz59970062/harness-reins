@@ -8,10 +8,11 @@ from unittest import mock
 from pathlib import Path
 
 from harness_reins.core import messages as rules
-from harness_reins.engine import bridge_sync, chat, group_pairing, peering, resources, telegram
+from harness_reins.engine import bridge_sync, chat, group_pairing, messages, peering, resources, rooms, telegram
 from harness_reins.store import link
 
-from test_bridge import USER
+from test_bridge import BOT, BOT2, BOT2_NAME, TOKEN, TOKEN2, USER
+from test_messages import inside
 from test_rooms import OTHER_BOT, OTHER_NAME, OTHER_NODE, ROOM, RoomTestCase
 
 
@@ -341,3 +342,161 @@ class PlainYesTests(GroupTestCase):
         self.sync()
         self.assertEqual(group_pairing._parse(self.fake.sent[-1]["text"])["step"], "dh")
         self.assertEqual(link.all_messages(self.queue), [])  # the yes was for Reins, not for the secretary
+
+
+class ExtraBotTests(GroupTestCase):
+    """A second bot of this machine in the same group, for one session (section 23)."""
+    TOPIC = 88
+
+    def setUp(self):
+        super().setUp()
+        self.meet()
+        self.scilead = inside("claude", "0a1b2c3d-0000-4000-8000-00000000c1e5")
+        self.assertEqual(self.reins(self.scilead, "session", "register", "sci-lead")[0], 0)
+        token_file = self.root / "tg-token-2"
+        token_file.write_text(TOKEN2 + "\n", encoding="utf-8")
+        code, out, err = self.reins({}, "bridge", "telegram", "--token-file", str(token_file), "--to", "sci-lead",
+                                    "--name", "sci")
+        self.assertEqual(code, 0, err)
+        pair = next(line.strip()[len("/pair "):] for line in out.splitlines() if line.strip().startswith("/pair "))
+        self.fake.push(f"/pair {pair}", only=int(BOT2))
+        self.sync_all()
+        self.assertEqual(self.reins({}, "bridge", "assign", "--topic", str(self.TOPIC), "sci-lead")[0], 0)
+        self.mark = len(self.fake.sent)
+        self.join_second()
+
+    def join_second(self, status="member"):
+        self.fake.update(only=int(BOT2), my_chat_member={
+            "chat": {"id": ROOM, "type": "supergroup", "title": "HQ", "is_forum": True}, "from": {"id": USER},
+            "new_chat_member": {"status": status, "user": {"id": int(BOT2)}}})
+        self.sync_all()
+
+    def sync_all(self, rounds=2):
+        bots = {"sec": (telegram.Telegram(TOKEN), BOT), "sci": (telegram.Telegram(TOKEN2), BOT2)}
+        for _ in range(rounds):
+            for name, (bot, identity) in bots.items():
+                if link.load_bridge(self.queue, name) is not None:
+                    bridge_sync.receive_once(self.queue, name, bot, link.load_offset(self.queue, name, identity), 0,
+                                             identity)
+            for name, (bot, identity) in bots.items():
+                if link.load_bridge(self.queue, name) is not None:
+                    bridge_sync.send_once(self.queue, name, bot, identity)
+            messages.import_bridges(self.queue)
+
+    def test_the_extra_bot_is_accepted_named_to_the_others_and_listed(self):
+        entry = link.load_rooms(self.queue, "sci")["rooms"][str(ROOM)]
+        self.assertEqual(entry["extra_of"], "sec")
+        hellos = [chat.parse_hello(sent["text"]) for sent in self.fake.sent[self.mark:] if sent["bot"] == int(BOT)]
+        self.assertIn([BOT2_NAME], [hello["bots"] for hello in hellos if hello])
+        self.assertFalse([sent for sent in self.fake.sent[self.mark:] if sent["bot"] == int(BOT2)])
+        out = self.reins({}, "bridge", "list")[1]
+        self.assertIn(f"extra bot @{BOT2_NAME} -> sci-lead", out)
+        # The machine is still the main bot's: General, pairing and its greetings stay there.
+        self.assertTrue(rooms.owns_general(self.queue, "sec", ROOM))
+        self.assertFalse(rooms.owns_general(self.queue, "sci", ROOM))
+        self.assertEqual(rooms.main_bridge(self.queue, ROOM), "sec")
+
+    def test_each_session_speaks_through_its_own_bot(self):
+        self.assertEqual(self.reins(self.scilead, "send", "me@sec", "-m", "results are in")[0], 0)
+        self.assertEqual(self.reins(self.scilead, "send", "group@sec", "-m", "for everyone")[0], 0)
+        self.assertEqual(self.reins(self.secretary, "send", "group@sec", "-m", "hello all")[0], 0)
+        self.sync_all()
+        posts = [(sent["bot"], sent.get("message_thread_id"), sent["text"]) for sent in self.fake.sent[self.mark:]
+                 if sent["method"] == "sendRichMessage" and not chat.parse_hello(sent["text"])]
+        self.assertIn((int(BOT2), self.TOPIC, "results are in"), posts)
+        self.assertIn((int(BOT2), self.TOPIC, "for everyone"), posts)
+        self.assertIn((int(BOT), None, "hello all"), posts)
+        states = {record["body"]: record["sent"]["state"] for record in link.all_sent(self.queue)}
+        self.assertEqual(states["results are in"], "published")
+
+    def test_the_persons_words_in_the_topic_arrive_once_and_the_answer_comes_from_its_bot(self):
+        said = self.fake.room_message("how is the review going?", room=ROOM, topic=self.TOPIC)
+        self.sync_all()
+        [arrived] = link.all_messages(self.queue)
+        self.assertEqual((arrived["to"]["name"], arrived["from"]["name"], arrived["local"]["bridge"]),
+                         ("sci-lead", "me", "sci"))
+        self.assertTrue(rules.from_user(arrived))
+        self.assertEqual(self.reins(self.scilead, "reply", arrived["id"], "-m", "halfway")[0], 0)
+        self.sync_all()
+        answer = self.fake.sent[-1]
+        self.assertEqual((answer["bot"], answer["chat_id"], answer.get("message_thread_id")), (int(BOT2), ROOM, self.TOPIC))
+        self.assertTrue(answer["text"].endswith("halfway"))
+        self.assertEqual(answer["reply_parameters"]["message_id"], said["message_id"])
+        # Their answer to the extra bot keeps the thread.
+        self.fake.room_message("thanks", room=ROOM, topic=self.TOPIC, reply_to=answer["message_id"],
+                               reply_from=int(BOT2))
+        self.sync_all()
+        second = [item for item in link.all_messages(self.queue) if item["body"] == "thanks"]
+        self.assertEqual(len(second), 1)
+        self.assertEqual(second[0]["thread"], arrived["thread"])
+        # General is still the secretary's, through the main bot.
+        self.fake.room_message("anyone?", room=ROOM)
+        self.sync_all()
+        general = [item for item in link.all_messages(self.queue) if item["body"] == "anyone?"]
+        self.assertEqual([(item["to"]["name"], item["local"]["bridge"]) for item in general], [("secretary", "sec")])
+
+    def test_another_machine_at_the_extra_bot_reaches_its_session_once(self):
+        self.other_says(f"@{BOT2_NAME} can you share the table?", topic=self.TOPIC)
+        self.other_says(f"@reins_test_bot and @{BOT2_NAME} both", topic=self.TOPIC)
+        self.sync_all()
+        arrived = sorted((item["body"].rsplit("\n", 1)[-1], item["local"]["bridge"], item["to"]["name"])
+                         for item in link.all_messages(self.queue))
+        self.assertEqual(arrived, [(f"@reins_test_bot and @{BOT2_NAME} both", "sec", "sci-lead"),
+                                   (f"@{BOT2_NAME} can you share the table?", "sci", "sci-lead")])
+
+    def test_once_the_extra_bot_leaves_its_session_speaks_through_the_main_bot_again(self):
+        self.assertEqual(self.reins(self.scilead, "send", "me@sec", "-m", "queued before it left")[0], 0)
+        self.join_second(status="kicked")  # its own receive runs first: what it had queued goes by the main bot
+        self.assertNotIn(str(ROOM), link.load_rooms(self.queue, "sci")["rooms"])
+        self.assertEqual(self.reins(self.scilead, "send", "me@sec", "-m", "after it left")[0], 0)
+        self.sync_all()
+        posts = [(sent["bot"], sent.get("message_thread_id"), sent["text"]) for sent in self.fake.sent[self.mark:]
+                 if sent["method"] == "sendRichMessage" and not chat.parse_hello(sent["text"])]
+        self.assertIn((int(BOT), self.TOPIC, "queued before it left"), posts)
+        self.assertIn((int(BOT), self.TOPIC, "after it left"), posts)
+        self.assertEqual({record["sent"]["state"] for record in link.all_sent(self.queue)}, {"published"})
+        # The topic's words go to the main bridge again.
+        self.fake.room_message("still there?", room=ROOM, topic=self.TOPIC)
+        self.sync_all()
+        [arrived] = [item for item in link.all_messages(self.queue) if item["body"] == "still there?"]
+        self.assertEqual((arrived["to"]["name"], arrived["local"]["bridge"]), ("sci-lead", "sec"))
+
+    def test_removing_the_extra_bridge_hands_its_queue_to_the_main_bot(self):
+        self.assertEqual(self.reins(self.scilead, "send", "me@sec", "-m", "not lost")[0], 0)
+        self.assertEqual(self.reins({}, "bridge", "remove", "sci")[0], 0)
+        self.sync_all()
+        said = [(sent["bot"], sent["text"]) for sent in self.fake.sent[self.mark:] if not chat.parse_hello(sent["text"])]
+        self.assertEqual(said[-1], (int(BOT), "not lost"))
+        self.assertEqual([record["sent"]["state"] for record in link.all_sent(self.queue)], ["published"])
+
+    def kick_main(self):
+        self.fake.update(only=int(BOT), my_chat_member={
+            "chat": {"id": ROOM, "type": "supergroup", "title": "HQ", "is_forum": True}, "from": {"id": USER},
+            "new_chat_member": {"status": "kicked", "user": {"id": int(BOT)}}})
+        self.sync_all()
+
+    def test_when_the_main_bot_leaves_the_extra_one_becomes_the_machines(self):
+        self.kick_main()
+        self.assertNotIn("extra_of", link.load_rooms(self.queue, "sci")["rooms"][str(ROOM)])
+        self.assertEqual(rooms.main_bridge(self.queue, ROOM), "sci")
+        self.assertTrue(rooms.owns_general(self.queue, "sci", ROOM))
+        hellos = [sent for sent in self.fake.sent[self.mark:] if sent["bot"] == int(BOT2) and chat.parse_hello(sent["text"])]
+        self.assertTrue(hellos)  # it greets the group as this machine now
+
+    def test_removing_the_main_bridge_makes_the_extra_bot_the_machines(self):
+        self.assertEqual(self.reins({}, "bridge", "remove", "sec")[0], 0)
+        self.assertEqual(rooms.main_bridge(self.queue, ROOM), "sci")
+        self.assertTrue(rooms.owns_general(self.queue, "sci", ROOM))
+
+    def test_another_machines_extra_bot_counts_as_that_machine(self):
+        mark = len(self.fake.sent)
+        self.fake.room_message(chat.hello_text(f"{chat.BROADCAST}hello from gpu2", OTHER_NODE, "gpu2", time.time() + 5,
+                                               None, ["gpu2_extra_bot"]),
+                               room=ROOM, user=OTHER_BOT, bot=True, username=OTHER_NAME)
+        self.sync_all()
+        self.fake.room_message("@reins_test_bot from my other bot", room=ROOM, user=79, bot=True,
+                               username="gpu2_extra_bot")
+        self.sync_all()
+        [arrived] = [item for item in link.all_messages(self.queue) if "from my other bot" in item["body"]]
+        self.assertIn("(gpu2) wrote", arrived["body"])
+        self.assertFalse([sent for sent in self.fake.sent[mark:] if sent["text"].startswith("/m@gpu2_extra_bot")])

@@ -104,10 +104,13 @@ class AskingTests(unittest.TestCase):
         return out.getvalue()
 
     def test_a_dialog_is_refused_where_nobody_can_answer_it(self) -> None:
-        # At a plain terminal window it goes through and is noted.
+        # A session Reins does not know opens its dialog as usual.
+        self.assertIsNone(asking.refusal(self.queue, SESSION))
+        # A session that works with Reins asks in words instead, even at a plain terminal window.
         self.register()
-        self.assertEqual(self.run_hook(), "")
-        self.assertIsNotNone(asking.waiting(self.queue, SESSION))
+        decision = json.loads(self.run_hook())["hookSpecificOutput"]
+        self.assertEqual(decision["permissionDecision"], "deny")
+        self.assertIn("without dialogs", decision["permissionDecisionReason"])
         # Reached through Telegram, even the main session gets none, plan mode included.
         link.save_bridge(self.queue, {"schema": BRIDGE_SCHEMA, "name": "sec", "kind": "telegram", "to": "trainer",
                                       "chat": 1001, "as": "me"})
@@ -118,7 +121,7 @@ class AskingTests(unittest.TestCase):
             self.assertIn("reins send me@sec", decision["permissionDecisionReason"])
         # A session with a coordinator gets none wherever it is, and is told whom to ask.
         link.remove_bridge(self.queue, "sec")
-        self.assertIsNone(asking.refusal(self.queue, SESSION))  # the root of a team, or on its own: at the terminal
+        self.assertIn("without dialogs", asking.refusal(self.queue, SESSION))  # the root of a team, or on its own
         link.save_session(self.queue, {"schema": rules.SESSION_SCHEMA, "name": "helper", "harness": "claude",
                                        "session": SESSION, "cwd": self.home.name, "registered_at": "x", "route": None,
                                        "coordinator": "lead@gpu"})

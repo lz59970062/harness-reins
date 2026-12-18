@@ -31,6 +31,8 @@ CLAUDE_HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "Stop", "StopFailure")
 CLAUDE_HOOK_TIMEOUT_SECONDS = claude_session.HOOK_TIMEOUT_SECONDS
 # A choice dialog holds the turn open, so nothing the hook above delivers gets in: note the question (engine/asking.py).
 CLAUDE_ASKING_EVENT, CLAUDE_ASKING_MATCHER, CLAUDE_ASKING_FLAG = "PreToolUse", "AskUserQuestion|EnterPlanMode", "--asking"
+# A permission prompt would hold the turn open too: a Reins session gets an answer at once (engine/approvals.py).
+CLAUDE_PERMISSION_EVENT, CLAUDE_PERMISSION_FLAG = "PermissionRequest", "--permission"
 
 
 def install_skill_tree(target: Path, *, include_codex_plugin: bool, force: bool, keep_existing: bool = False,
@@ -232,6 +234,13 @@ def configure_claude_hook(command: str | None, settings_path: Path | None = None
         hooks[CLAUDE_ASKING_EVENT] = groups
     else:
         hooks.pop(CLAUDE_ASKING_EVENT, None)
+    groups = _without_reins_hook(hooks.get(CLAUDE_PERMISSION_EVENT, []))
+    if command is not None:
+        groups.append({"hooks": [{"type": "command", "command": f"{command} {CLAUDE_PERMISSION_FLAG}", "timeout": 10}]})
+    if groups:
+        hooks[CLAUDE_PERMISSION_EVENT] = groups
+    else:
+        hooks.pop(CLAUDE_PERMISSION_EVENT, None)
     if hooks:
         settings["hooks"] = hooks
     else:

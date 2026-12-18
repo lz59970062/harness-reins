@@ -579,7 +579,7 @@ def _send_bridge(queue: Path, args: argparse.Namespace, name: str, bridge_name: 
             os.chmod(copy, 0o600)
             copies.append(str(copy))
         message["attachments"] = [Path(item).name for item in copies]
-        place = (_group_placement(queue, bridge, sender_name, parent) if name == GROUP
+        place = (_group_placement(queue, _group_home(queue, bridge), sender_name, parent) if name == GROUP
                  else _placement(queue, bridge, sender_name, parent))
         wire = json.dumps({"id": message["id"], "text": text, "attachments": copies,
                            "reply_to": parent["local"].get("telegram_message_id") if parent else None,
@@ -587,6 +587,10 @@ def _send_bridge(queue: Path, args: argparse.Namespace, name: str, bridge_name: 
         _count(queue, thread, rates, sender, label, now)
         record = dict(message, sent={"bridge": bridge_name, "state": "queued", "at": now, "code": None,
                                      "reason": None, "wire": wire})
+        # In a group, the session's own bot says it when that bot is there; else the room's main bot (section 23).
+        speaker = rooms.speaker(queue, place["room"], sender_name) if place.get("room") is not None else None
+        if speaker is not None and speaker != bridge_name:
+            record["sent"]["via"] = speaker
         if remind:
             record["sent"]["remind"] = dict(remind, since=now, at=now + remind["after"])
         link.save_sent(queue, record)
@@ -611,7 +615,8 @@ def _placement(queue: Path, bridge: Mapping[str, object], sender: Optional[str],
     if not sender or sender == bridge.get("to"):
         return {}
     state = link.load_rooms(queue, str(bridge["name"]))
-    forums = sorted((room for room in state["rooms"].values() if room.get("forum") and room.get("admin")),
+    forums = sorted((room for room in state["rooms"].values()
+                     if room.get("forum") and room.get("admin") and not rooms.is_extra(room)),
                     key=lambda room: float(room.get("since") or 0))
     if not forums:
         return {}
@@ -633,8 +638,8 @@ def _group_placement(queue: Path, bridge: Mapping[str, object], sender: Optional
                                                   f"to {bridge.get('as')}@{bridge['name']}; nothing was sent")
         return {"room": local["room"], "topic": local.get("topic")}
     state = link.load_rooms(queue, str(bridge["name"]))
-    accepted = sorted(state["rooms"].values(), key=lambda room: (not (room.get("forum") and room.get("admin")),
-                                                                  float(room.get("since") or 0)))
+    accepted = sorted((room for room in state["rooms"].values() if not rooms.is_extra(room)),
+                      key=lambda room: (not (room.get("forum") and room.get("admin")), float(room.get("since") or 0)))
     if not accepted:
         raise rules.Refused("unknown_peer", f"the {bridge['name']} bot is in no group yet: add it to one yourself; "
                                             "nothing was sent")
@@ -642,6 +647,20 @@ def _group_placement(queue: Path, bridge: Mapping[str, object], sender: Optional
     if not (room.get("forum") and room.get("admin")) or not sender or sender == bridge.get("to"):
         return {"room": room["id"], "topic": None}
     return _placement(queue, bridge, sender, None) or {"room": room["id"], "topic": None}
+
+
+def _group_home(queue: Path, bridge: Mapping[str, object]) -> Mapping[str, object]:
+    """The bridge whose groups group@<bridge> writes in: itself, or for a bot that is only an extra one in its
+    groups, the main bridge there (section 23)."""
+    state = link.load_rooms(queue, str(bridge["name"]))
+    if any(not rooms.is_extra(room) for room in state["rooms"].values()):
+        return bridge
+    for room in state["rooms"].values():
+        main = rooms.main_bridge(queue, room.get("id"))
+        found = link.load_bridge(queue, main) if main else None
+        if found is not None:
+            return found
+    return bridge
 
 
 def _admit_from_bridge(queue: Path, bridge: Mapping[str, object], incoming: Mapping[str, object]) -> None:
@@ -695,6 +714,10 @@ def _admit_from_bridge(queue: Path, bridge: Mapping[str, object], incoming: Mapp
                       # another machine's agent, never the person: not their words nor their approval
                       **({"from_bot": {"bot": str(from_bot.get("bot")), "machine": str(from_bot.get("machine"))}}
                          if from_bot else {})})
+        if not from_bot:  # the person's own "允许 CODE": that call of the session may run (engine/approvals.py)
+            from . import approvals
+            for value in approvals.codes_in(str(incoming.get("text"))):
+                approvals.grant(queue, session, value, sender)
     finally:
         queue_store.release_owner_lock(guard, remove=False)
 
@@ -733,8 +756,8 @@ def _bridge_receipt(queue: Path, bridge: Mapping[str, object], receipt: Mapping[
     guard = link.lock(queue)
     try:
         record = link.load_sent(queue, str(message_id))
-        if record is None or (record["sent"].get("bridge") or record["sent"].get("via")) != name:
-            return
+        if record is None or not (record["sent"].get("bridge") or record["sent"].get("via")):
+            return  # any bridge here may say it: an extra bot's message goes by the main bot once it left
         if record["sent"].get("state") == "queued":
             record["sent"].update(state=state, at=time.time(), code=_short(receipt.get("code"), 64),
                                   reason=_short(receipt.get("reason"), 500))

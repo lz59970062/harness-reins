@@ -78,8 +78,9 @@ def refusal(queue: Path, session: str) -> Optional[str]:
 
     A session your user assigned a coordinator works for it, unattended, so it asks the coordinator. A session your
     user talks to through a chat app bridge asks in plain text, which reaches the chat. Either way a dialog would
-    hold the turn open, and everything Reins brings the session would wait behind it. A session with neither (the
-    root of a team, or one on its own) may open one at the terminal.
+    hold the turn open, and everything Reins brings the session would wait behind it. Any other session registered
+    with Reins asks in plain words too: the person wants none of them waiting on a dialog. Only a session Reins
+    does not know may open one.
     """
     names = [record for record in link.sessions(queue)
              if record.get("harness") == "claude" and record.get("session") == session]
@@ -94,6 +95,9 @@ def refusal(queue: Path, session: str) -> Optional[str]:
             return (f"your user talks to you through {str(bridge.get('kind') or 'a chat app').capitalize()} (bridge "
                     f"{bridge.get('name')}), where a dialog cannot be answered. Ask your user there instead, with "
                     f"`reins send {bridge.get('as') or 'me'}@{bridge.get('name')}` (or `reins reply` to their message)")
+    if names:
+        return ("your user has the sessions that work with Reins run without dialogs. Ask in plain words in your "
+                "reply instead, and they answer in this window or in their chat app")
     return None
 
 

@@ -57,20 +57,99 @@ def identity(queue: Path) -> tuple[str, str]:
 
 
 def owner_elsewhere(queue: Path, name: str, room: object) -> Optional[str]:
-    """Another bridge on this machine that already has ``room``: one machine takes a room through one bot."""
+    """The bridge through which this machine already has ``room``, when it is another one: the room's main bot.
+    Every other bot of this machine there is an extra one (section 23)."""
     for other in link.bridges(queue):
         other_name = str(other.get("name"))
-        if other_name != name and _key(room) in link.load_rooms(queue, other_name)["rooms"]:
+        entry = link.load_rooms(queue, other_name)["rooms"].get(_key(room))
+        if other_name != name and entry is not None and not entry.get("extra_of"):
             return other_name
     return None
 
 
+def is_extra(entry: Optional[Mapping[str, object]]) -> bool:
+    """A room a bridge is in as an extra bot of this machine: the room's records live with its main bridge."""
+    return bool(entry and entry.get("extra_of"))
+
+
+def main_bridge(queue: Path, room: object) -> Optional[str]:
+    """The bridge through which this machine took ``room``: its machines, topics and General are kept there."""
+    for bridge in link.bridges(queue):
+        entry = link.load_rooms(queue, str(bridge.get("name")))["rooms"].get(_key(room))
+        if entry is not None and not entry.get("extra_of"):
+            return str(bridge.get("name"))
+    return None
+
+
+def home(queue: Path, name: str, room: object) -> str:
+    """Where ``room``'s records are kept for the bridge ``name``: its own, or its main bridge's for an extra bot."""
+    entry = link.load_rooms(queue, name)["rooms"].get(_key(room))
+    if is_extra(entry):
+        main = main_bridge(queue, room)
+        if main is not None:
+            return main
+    return name
+
+
+def own_bots(queue: Path) -> dict[str, str]:
+    """This machine's bots, by their Telegram id: the bridge each belongs to."""
+    return {str(bridge.get("bot_id")): str(bridge.get("name")) for bridge in link.bridges(queue)
+            if bridge.get("bot_id") is not None}
+
+
+def extra_bots(queue: Path, room: object) -> list[dict[str, object]]:
+    """This machine's extra bots in ``room``: {bridge, bot, session} each."""
+    found = []
+    for bridge in link.bridges(queue):
+        name = str(bridge.get("name"))
+        if is_extra(link.load_rooms(queue, name)["rooms"].get(_key(room))):
+            found.append({"bridge": name, "bot": bridge.get("bot"), "session": bridge.get("to")})
+    return found
+
+
+def speaker(queue: Path, room: object, session: Optional[str]) -> Optional[str]:
+    """The bridge that writes for ``session`` in ``room``: the session's own bot when it is there, else the room's
+    main bot; None when no bot of this machine is in the room."""
+    if session:
+        for bridge in link.bridges(queue):
+            name = str(bridge.get("name"))
+            entry = link.load_rooms(queue, name)["rooms"].get(_key(room))
+            if bridge.get("to") == session and bridge.get("chat") is not None and entry is not None \
+                    and (not is_extra(entry) or not entry.get("forum") or entry.get("admin")
+                         or _has_topic(queue, room, session)):
+                return name  # an extra bot without admin rights cannot make its session's topic, only write in it
+    return main_bridge(queue, room)
+
+
+def _has_topic(queue: Path, room: object, session: str) -> bool:
+    main = main_bridge(queue, room)
+    topics = link.load_rooms(queue, main)["topics"].values() if main else []
+    return any(topic.get("room") == room and topic.get("session") == session and not topic.get("closed")
+               for topic in topics)
+
+
+def responder(queue: Path, main: str, room: object, topic: object) -> str:
+    """Which bridge here takes what is said in a topic: the bridge of the session the topic belongs to, when that
+    bot is in the room as an extra one; the main bridge otherwise (General and unassigned topics included)."""
+    if topic is None:
+        return main
+    session = (link.load_rooms(queue, main)["topics"].get(_key(room, topic)) or {}).get("session")
+    if not session:
+        return main
+    for bridge in link.bridges(queue):
+        name = str(bridge.get("name"))
+        if bridge.get("to") == session and name != main \
+                and is_extra(link.load_rooms(queue, name)["rooms"].get(_key(room))):
+            return name
+    return main
+
+
 def owns_general(queue: Path, name: str, room: object, node: Optional[str] = None) -> bool:
     """Whether this machine answers the person in the room's General: the machine that accepted it first.
-    ``node``: this machine's, when the caller already holds the link lock."""
+    ``node``: this machine's, when the caller already holds the link lock. Only the room's main bridge answers."""
     record = link.load_rooms(queue, name)
     mine = record["rooms"].get(_key(room))
-    if mine is None:
+    if mine is None or is_extra(mine):
         return False
     node = node or identity(queue)[0]
     own = (float(mine.get("since") or 0), node)
@@ -89,19 +168,31 @@ def handle(queue: Path, name: str, bot, me: str, bridge: Mapping[str, object], i
                                                 f"group {item.get('title') or room}; it is not used")
             return
         other = owner_elsewhere(queue, name, room)
-        if other is not None:
+        if other is not None and str((link.load_bridge(queue, other) or {}).get("user")) != str(bridge.get("user")):
             _alert(queue, name, f"room-{room}", f"the group {item.get('title') or room} already reaches this machine "
-                                                f"through the {other} bridge; the {name} bot is not used there")
+                                                f"through the {other} bridge, paired with someone else; the {name} "
+                                                "bot is not used there")
             return
         def accept(state: dict) -> None:
+            nonlocal other
+            other = owner_elsewhere(queue, name, room)  # again under the lock: two bots added at once
             entry = state["rooms"].get(_key(room)) or {"id": room, "since": time.time()}
             entry.update(title=item.get("title"), forum=bool(item.get("forum")), admin=bool(item.get("admin")))
+            if other is not None:  # an extra bot: its session speaks through it, the main bot stays the machine's
+                entry["extra_of"] = other
+            else:
+                entry.pop("extra_of", None)
             state["rooms"][_key(room)] = entry
         _update(queue, name, accept)
+        if other is not None:
+            announce_bots(queue, room)  # tell the other machines this bot is this machine's, not a new machine
         return
     if accepted is None:
         if kind == chat.MESSAGE:
             bridge_sync._stranger(queue, name, room, "a group the paired person did not add it to wrote to")
+        return
+    if is_extra(accepted):
+        _as_extra(queue, name, bot, me, bridge, accepted, item)
         return
     if kind == chat.LEFT:
         def forget(state: dict) -> None:
@@ -109,6 +200,7 @@ def handle(queue: Path, name: str, bot, me: str, bridge: Mapping[str, object], i
             state["machines"] = {k: v for k, v in state["machines"].items() if v.get("room") != room}
             state["topics"] = {k: v for k, v in state["topics"].items() if v.get("room") != room}
         _update(queue, name, forget)
+        promote(queue, name, room)
         return
     if kind == chat.MOVED:
         new = item.get("new_room")
@@ -130,8 +222,9 @@ def handle(queue: Path, name: str, bot, me: str, bridge: Mapping[str, object], i
             _alert(queue, name, f"strangers-{room}", f"someone other than the paired person added a bot to the group "
                                                      f"{accepted.get('title') or room}; it is ignored")
             return
+        own = own_bots(queue)
         for other in item.get("bots") or []:
-            if other.get("name"):
+            if other.get("name") and str(other.get("id")) not in own:
                 greet(queue, name, bot, room, str(other["name"]), accepted)
         return
     if kind == chat.MEMBER_LEFT:
@@ -142,8 +235,8 @@ def handle(queue: Path, name: str, bot, me: str, bridge: Mapping[str, object], i
             _update(queue, name, lambda state: state["rooms"].get(_key(room), {}).setdefault("resources_topic",
                                                                                               item.get("topic")))
             return
-        if str(item.get("sender")) == me:
-            return  # made for a session here; bound when it was made
+        if str(item.get("sender")) == me or str(item.get("sender")) in own_bots(queue):
+            return  # made for a session here, by this machine's bot or an extra one; bound when it was made
         # Another machine's bot made it for one of its sessions, or the person made one nobody has yet.
         person = str(item.get("sender")) == str(bridge.get("user"))
         _update(queue, name, lambda state: state["topics"].setdefault(
@@ -161,8 +254,10 @@ def handle(queue: Path, name: str, bot, me: str, bridge: Mapping[str, object], i
     if changed:
         _update(queue, name, lambda state: state["rooms"].get(_key(room), {}).update(changed))
         accepted = dict(accepted, **changed)
+    if str(item.get("sender")) in own_bots(queue):
+        return  # another bot of this machine: its sessions are here already
     person = item.get("sender") == bridge.get("user")
-    known = person or str(item.get("sender")) in record["machines"]
+    known = person or machine_of(record, item) is not None
     if known and resources.is_resource(item):
         resources.receive(queue, name, bot, me, accepted, item, person=person)
         return
@@ -171,6 +266,8 @@ def handle(queue: Path, name: str, bot, me: str, bridge: Mapping[str, object], i
     elif person:
         if resources.approve(queue, name, accepted, item) or group_pairing.answer(queue, name, bot, me, bridge, item):
             return
+        if responder(queue, name, room, item.get("topic")) != name:
+            return  # the topic's session has its own bot in the room: that bridge takes it (section 23)
         _from_person(queue, name, bot, me, bridge, record, accepted, item)
     # anyone else in the room: the documentation says the room holds only the person and their bots
 
@@ -211,6 +308,8 @@ def _for_others(record: dict, room: object, item: Mapping[str, object]) -> bool:
     """Whether the person's message @s, or answers, a bot of another machine in the room."""
     bots = {str(machine.get("bot") or "").lower() for machine in record["machines"].values()
             if machine.get("room") == room}
+    bots |= {str(extra) for machine in record["machines"].values() if machine.get("room") == room
+             for extra in machine.get("bots") or []}
     answered = str(item.get("reply_to_sender")) in {key for key, machine in record["machines"].items()
                                                      if machine.get("room") == room}
     return answered or bool(bots & set(item.get("mentions") or []))
@@ -281,7 +380,8 @@ def post(queue: Path, name: str, bot, room: object, text: str, reply_to: object 
 def hello(queue: Path, bot, room: object, address: str, accepted: Mapping[str, object]) -> str:
     """This machine's greeting for ``address`` (a bot, or everyone): who it is and the resources it holds."""
     node, own = identity(queue)
-    return chat.hello_text(address, node, own, float(accepted["since"]), resources.held(queue, room))
+    return chat.hello_text(address, node, own, float(accepted["since"]), resources.held(queue, room),
+                           [str(extra["bot"]) for extra in extra_bots(queue, room) if extra.get("bot")])
 
 
 def greet(queue: Path, name: str, bot, room: object, bot_name: str, accepted: Mapping[str, object],
@@ -294,7 +394,7 @@ def _heal(queue: Path, name: str, bot, record: dict, accepted: Mapping[str, obje
     """A bot that speaks in the room but was never met: its greeting, or this one, went missing. Greet it, at
     most once an hour (section 18); its answer makes the two machines known to each other."""
     sender = str(item.get("sender"))
-    if sender in record["machines"] or sender in record["strangers"] or not item.get("sender_name"):
+    if machine_of(record, item) is not None or sender in record["strangers"] or not item.get("sender_name"):
         return
     last = record["greeted"].get(sender)
     if isinstance(last, (int, float)) and time.time() - last < GREET_EVERY:
@@ -307,7 +407,7 @@ def _announced(queue: Path, name: str, record: dict, item: Mapping[str, object])
     """Another machine says a topic is now its session's: the latest such note decides (section 19)."""
     from . import bridge_sync
     room, topic, sender = item["room"], item.get("topic"), str(item.get("sender"))
-    machine = record["machines"].get(sender) or {}
+    machine = machine_of(record, item) or {}
     number = item.get("message_id")
     if topic is None or machine.get("room") != room or not isinstance(number, int) \
             or not str(item.get("text") or "").startswith(bridge_sync.ANNOUNCE.split("{")[0]):
@@ -349,10 +449,16 @@ def _from_bot(queue: Path, name: str, bot, me: str, bridge: Mapping[str, object]
         if refusal is not None:
             _alert(queue, name, f"hello-{sender}", f"a greeting from @{item.get('sender_name')} was refused: {refusal}")
             return
+        taken = {str(machine.get("bot") or "").lower() for key, machine in record["machines"].items() if key != sender}
+        taken |= {str(extra) for key, machine in record["machines"].items() if key != sender
+                  for extra in machine.get("bots") or []}
+        taken |= {str(own.get("bot") or "").lower() for own in link.bridges(queue)}
+        hello_record["bots"] = [extra for extra in hello_record["bots"] if extra not in taken]
         def meet(state: dict) -> None:
             state["machines"][sender] = {"bot": item.get("sender_name"), "node": hello_record["node"],
                                          "name": linkwire.alias_from(str(hello_record["name"])),
-                                         "since": hello_record["since"], "room": room, "at": time.time()}
+                                         "since": hello_record["since"], "room": room, "at": time.time(),
+                                         "bots": hello_record["bots"]}
             state["greeted"].pop(sender, None)
         _update(queue, name, meet)
         if str(item.get("reply_to_sender")) != me:  # answer a greeting once; an answer is not answered again
@@ -366,10 +472,14 @@ def _from_bot(queue: Path, name: str, bot, me: str, bridge: Mapping[str, object]
     message = chat.parse_relay(text)
     if message is None and machine is not None:
         message = _relay_file(queue, name, bot, me, item)
-    if machine is None:
+    if machine is None and machine_of(record, item) is None:
         _alert(queue, name, f"bot-{sender}", f"a bot this machine has not met in the room (@{item.get('sender_name')}) "
                                              "wrote to it; it was not delivered. It is greeted, so the next one is")
         return
+    if machine is None:
+        if message is not None:
+            return  # relays come from a machine's main bot only
+        machine = machine_of(record, item)
     if message is None:  # words for this machine, said in the group: a conversation (section 17)
         binding = (record["topics"].get(_key(room, item.get("topic"))) or {}) if item.get("topic") is not None else {}
         bridge_sync.spool(queue, name, bot, me, item, room=room, topic=item.get("topic"), session=binding.get("session"),
@@ -381,3 +491,98 @@ def _from_bot(queue: Path, name: str, bot, me: str, bridge: Mapping[str, object]
              "from_bot": machine.get("bot"), "message": message}
     link.spool_write(link.inbound(queue, name), f"u-{item['update']}.json",
                      json.dumps(entry, ensure_ascii=False).encode("utf-8"))
+
+
+def machine_of(record: Mapping[str, dict], item: Mapping[str, object]) -> Optional[dict]:
+    """The machine a bot in the room speaks for: one this bridge met, by its main bot or by an extra bot that
+    machine named in its greeting (section 23). None for a bot not met."""
+    machine = record["machines"].get(str(item.get("sender")))
+    if machine is not None:
+        return machine
+    name = str(item.get("sender_name") or "").lower()
+    if not name:
+        return None
+    return next((machine for machine in record["machines"].values()
+                 if machine.get("room") == item.get("room") and name in (machine.get("bots") or [])), None)
+
+
+def _addressed_to(item: Mapping[str, object], bridge: Mapping[str, object]) -> bool:
+    """Whether a message @s, or answers, the bot of ``bridge``."""
+    return (str(bridge.get("bot") or "").lower() in (item.get("mentions") or [])
+            or str(item.get("reply_to_sender")) == str(bridge.get("bot_id")))
+
+
+def _as_extra(queue: Path, name: str, bot, me: str, bridge: Mapping[str, object], accepted: Mapping[str, object],
+              item: Mapping[str, object]) -> None:
+    """An extra bot of this machine in a room (section 23). It takes only what is said in the topic of its own
+    session: the person's words, and another machine's bot @ing it. Everything else is the main bridge's."""
+    from . import bridge_sync
+    kind, room = item["kind"], item.get("room")
+    if kind == chat.LEFT:
+        _update(queue, name, lambda state: state["rooms"].pop(_key(room), None))
+        announce_bots(queue, room)  # the other machines forget it
+        return  # its session speaks through the main bot again
+    if kind == chat.MOVED:
+        new = item.get("new_room")
+        def move(state: dict) -> None:
+            entry = state["rooms"].pop(_key(room), None)
+            if entry is not None:
+                state["rooms"][_key(new)] = dict(entry, id=new)
+        _update(queue, name, move)
+        return
+    main = main_bridge(queue, room)
+    topic = item.get("topic")
+    if kind != chat.MESSAGE or main is None or topic is None or responder(queue, main, room, topic) != name:
+        return
+    if str(item.get("sender")) in own_bots(queue):
+        return
+    record = link.load_rooms(queue, main)
+    binding = record["topics"].get(_key(room, topic)) or {}
+    where = {"room": room, "topic": topic, "session": binding.get("session")}
+    if item.get("sender") == bridge.get("user"):
+        if resources.is_resource(item):
+            return  # the main bridge keeps the group's resources
+        pointers = resources.pointers(queue, room, topic)
+        bridge_sync.spool(queue, name, bot, me, item, **where, **({"note": pointers} if pointers else {}))
+        return
+    text = str(item.get("text") or "")
+    if not item.get("sender_bot") or not item.get("addressed") or chat.parse_hello(text) is not None \
+            or chat.parse_relay(text) is not None:
+        return
+    machine = machine_of(record, item)
+    if machine is None or _addressed_to(item, link.load_bridge(queue, main) or {}):
+        return  # a bot not met, or one @ing the main bot too: the main bridge takes it
+    accepted_main = record["rooms"].get(_key(room)) or accepted
+    bridge_sync.spool(queue, name, bot, me, item, **where, note=_where_note(queue, accepted_main, binding, item, machine),
+                      from_bot={"bot": machine.get("bot"), "machine": machine.get("name"), "node": machine.get("node")})
+
+
+def announce_bots(queue: Path, room: object) -> None:
+    """Greet everyone in ``room`` through its main bot, naming this machine's extra bots there now (section 23)."""
+    main = main_bridge(queue, room)
+    accepted = link.load_rooms(queue, main)["rooms"].get(_key(room)) if main else None
+    if accepted is None:
+        return
+    text = hello(queue, None, room, f"{chat.BROADCAST}hello from {identity(queue)[1]}", accepted)
+    link.spool_write(link.outbox(queue, main), f"k-hello-{time.time_ns()}.json",
+                     json.dumps({"kind": "notice", "room": room, "text": text}).encode("utf-8"))
+
+
+def promote(queue: Path, gone: str, room: object) -> None:
+    """The main bot of ``room`` left (or its bridge went): the oldest extra bot there becomes the main one, so the
+    machine keeps General and its sessions keep a voice. What the old one knew of the room is gone; greetings
+    rebuild it (section 18)."""
+    extras = []
+    for bridge in link.bridges(queue):
+        name = str(bridge.get("name"))
+        entry = link.load_rooms(queue, name)["rooms"].get(_key(room))
+        if name != gone and is_extra(entry) and entry.get("extra_of") == gone:
+            extras.append((float(entry.get("since") or 0), name))
+    if not extras:
+        return
+    extras.sort()
+    new_main = extras[0][1]
+    _update(queue, new_main, lambda state: state["rooms"][_key(room)].pop("extra_of", None))
+    for _, name in extras[1:]:
+        _update(queue, name, lambda state: state["rooms"][_key(room)].update(extra_of=new_main))
+    announce_bots(queue, room)

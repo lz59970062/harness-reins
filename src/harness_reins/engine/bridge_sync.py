@@ -297,7 +297,8 @@ def _topic(queue: Path, name: str, bot: telegram.Telegram, record: Mapping[str, 
         return progress["topic"]
     topic, session, room = record.get("topic"), record.get("create_topic"), record.get("room")
     if session is not None:
-        binding = next((value for value in link.load_rooms(queue, name)["topics"].values()
+        home = rooms.home(queue, name, room)  # an extra bot makes the topic; the main bridge keeps it (section 23)
+        binding = next((value for value in link.load_rooms(queue, home)["topics"].values()
                         if value.get("room") == room and value.get("session") == session), None)
         if binding is not None:  # an earlier message made it
             topic = None if binding.get("closed") else binding.get("topic")
@@ -306,7 +307,7 @@ def _topic(queue: Path, name: str, bot: telegram.Telegram, record: Mapping[str, 
             def bind(state: dict) -> None:
                 state["topics"][rooms._key(room, topic)] = {"room": room, "topic": topic, "session": session,
                                                              "title": session, "at": time.time()}
-            rooms._update(queue, name, bind)
+            rooms._update(queue, home, bind)
             announce(queue, name, bot, room, topic, str(session))
     save(dict(progress, topic=topic))
     return topic
@@ -320,7 +321,7 @@ def announce(queue: Path, name: str, bot: telegram.Telegram, room: object, topic
         binding = state["topics"].get(rooms._key(room, topic))
         if binding is not None and binding.get("session") == session and ids:
             binding["announced"] = max(int(binding.get("announced") or 0), int(ids[0]))
-    rooms._update(queue, name, mark)
+    rooms._update(queue, rooms.home(queue, name, room), mark)
 
 
 def _close_topic(queue: Path, name: str, room: object, topic: object) -> None:
@@ -329,7 +330,7 @@ def _close_topic(queue: Path, name: str, room: object, topic: object) -> None:
         binding = state["topics"].get(rooms._key(room, topic))
         if binding is not None:
             binding["closed"] = True
-    rooms._update(queue, name, close)
+    rooms._update(queue, rooms.home(queue, name, room), close)
 
 
 def _relay(queue: Path, name: str, bot: telegram.Telegram, record: Mapping[str, object]) -> list[object]:
@@ -348,12 +349,12 @@ def _relay(queue: Path, name: str, bot: telegram.Telegram, record: Mapping[str, 
 
 RELAY_FILE = "reins-relay.txt"
 ROOM_PER_MINUTE = 20  # messages one bot posts in one room a minute; more wait (Telegram's own limit for groups)
-_room_sends: dict[str, list[float]] = {}
+_room_sends: dict[str, list[float]] = {}  # "bot:room" -> when it posted there: each bot counts on its own
 
 
-def _room_busy(room: object, now: float) -> bool:
-    recent = [at for at in _room_sends.get(str(room), []) if now - at < 60]
-    _room_sends[str(room)] = recent
+def _room_busy(key: str, now: float) -> bool:
+    recent = [at for at in _room_sends.get(key, []) if now - at < 60]
+    _room_sends[key] = recent
     return len(recent) >= ROOM_PER_MINUTE
 
 
@@ -417,10 +418,16 @@ def send_once(queue: Path, name: str, bot: telegram.Telegram, identity: str) -> 
             count += 1
             continue
         room = record.get("room") if record.get("room") is not None else bridge["chat"]
+        if record.get("room") is not None and rooms._key(room) not in link.load_rooms(queue, name)["rooms"]:
+            main = rooms.main_bridge(queue, room)
+            if main is not None and main != name:  # an extra bot that left the room: its main bot says it
+                link.spool_write(link.outbox(queue, main), path.name, path.read_bytes())
+                link.spool_remove(path)
+                continue
         if record.get("room") is not None:
-            if _room_busy(room, time.time()):
-                continue  # this room's minute is full: the file waits for the next round
-            _room_sends[str(room)].append(time.time())
+            if _room_busy(f"{identity}:{room}", time.time()):
+                continue  # this bot's minute in the room is full: the file waits for the next round
+            _room_sends[f"{identity}:{room}"].append(time.time())
         receipt: dict[str, object] = {"kind": "receipt", "bot": identity, "id": record.get("id"), "at": time.time(),
                                       "room": record.get("room")}
         def save(progress: dict[str, object], path: Path = path, record: dict = record) -> None:

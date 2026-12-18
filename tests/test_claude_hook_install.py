@@ -39,6 +39,9 @@ class ClaudeHookInstallTests(unittest.TestCase):
         asking = settings["hooks"]["PreToolUse"][1:]  # the choice-dialog note, once, synchronous, AskUserQuestion only
         self.assertEqual(asking, [{"matcher": "AskUserQuestion|EnterPlanMode", "hooks": [
             {"type": "command", "command": "/moved/reins _claude-hook --asking", "timeout": 10}]}])
+        # Permission prompts get an answer at once, so a Reins session never waits on one (engine/approvals.py).
+        self.assertEqual(settings["hooks"]["PermissionRequest"], [{"hooks": [
+            {"type": "command", "command": "/moved/reins _claude-hook --permission", "timeout": 10}]}])
         self.assertEqual(settings["hooks"]["Stop"][0], theirs)
         for event in skill_install.CLAUDE_HOOK_EVENTS:
             entry = settings["hooks"][event][-1]["hooks"][0]

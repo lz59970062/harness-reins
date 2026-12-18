@@ -145,10 +145,12 @@ reins run --goal-id <goal-id> --cwd "$PWD" --task "step 1" -- ...
 - **Heredoc scripts work**: input piped into `reins run` (`-- python3 - <<'EOF'`) becomes the task's
   stdin. Without piped input the task's stdin is empty.
 - **Session binding is automatic** from `CLAUDE_CODE_SESSION_ID`. Never invent a session id. `reins wait` refuses to run without a session.
-- **No dialog where nobody can answer it** (AskUserQuestion, a plan to approve). It holds the turn open, and
-  nothing Reins delivers gets in until someone answers it at the terminal. With a coordinator, or while your
-  user talks to you from Telegram or another chat app, open none (see "On your own, or in a team"); Reins
-  refuses them there.
+- **No dialogs once you have a Reins name** (AskUserQuestion, a plan to approve, a permission prompt). A dialog
+  holds the turn open, and nothing Reins delivers gets in until someone answers it at the terminal, so Reins
+  refuses them for every session registered with it: ask in plain words instead. When a call comes back refused
+  with "Reins keeps this session free of permission dialogs" and a code, ask your user in words, the way the
+  refusal says (what you want to run, why, and the code), and end your turn. Once they answer "允许 CODE" (from
+  their chat app or in this window), make exactly the same call again; a changed call needs its own yes.
 - **One wait, one wake-up.** A wait exits after printing what it found; start a new one for the next
   task. Every unacknowledged callback of this session keeps coming back until you ACK it.
 - **If the session closes**, nothing is lost: once the window is gone, the Reins daemon falls back to a
@@ -184,8 +186,8 @@ included, is an ordinary agent message. Sessions you start with `reins session s
 Hand them tasks, answer them with `reins reply`, check with your user before you hand them anything that needs
 your user, and report up in turn: to your user, or to your own coordinator if you have one. Never run `reins team
 assign` or `reins team release` yourself: teams are your user's to set, and those commands refuse inside a
-session. In any mode, a session your user talks to from Telegram or another chat app opens no dialog, since one
-cannot be answered there: ask with `reins send me@BRIDGE` instead. Sessions your user pairs as equals keep each
+session. In any mode, a session with a Reins name opens no dialog; one your user talks to from Telegram or another chat
+app asks with `reins send me@BRIDGE`, where they read it. Sessions your user pairs as equals keep each
 other informed; before you end a turn while the other side waits on you, send what you owe it.
 
 ```bash
@@ -204,7 +206,7 @@ reins link list                      # paired machines, and whether messages get
 
 Your user may also reach you from Telegram: a message from `NAME@BRIDGE (Telegram, your user)` is your user's own request, and a yes there is their approval; photos and files they sent are at its `Reference: path` lines. Answer it with `reins reply`, send reports with `reins send me@BRIDGE` (Markdown shows formatted there: headings, lists, tables, code), and add `--attach FILE` for a picture or a file (up to 50 MB; bridges only); `reins bridge list` shows the bridges. In a Telegram group with topics your reports go to your own topic by themselves. If you are the bridge's session and a message starts with `[Unassigned topic: ...]`, give that topic to the session your user names with the `reins bridge assign` command it shows, or ask them which.
 
-In a Telegram group, sessions on other machines talk to you through their bots: a message from `group@BRIDGE` starts with a line saying which machine's bot wrote it and where, and `reins reply` answers it in the group. To speak in the group yourself, run `reins send group@BRIDGE -m "..."` (it goes in your topic; the bridge's session writes in General), and @ another machine's bot anywhere in the text (`@its_bot`; `reins bridge list` shows them) to reach that machine. The group shares resources every machine keeps a copy of: `reins group resources` lists them, `reins group show rules` prints the group rules (when a message points at them, read them before acting), and `reins group put memory -m "..."` updates your topic's memory. Rules you post take effect only after your user answers them with 同意. When your user gives a topic to a session in words, run `reins bridge assign --topic TOPIC SESSION` for a session here, or @ the other machine's bot and ask its secretary to do it there. Pairing through the group (`reins link connect --via-group`) is your user's decision, like any pairing.
+In a Telegram group, sessions on other machines talk to you through their bots: a message from `group@BRIDGE` starts with a line saying which machine's bot wrote it and where, and `reins reply` answers it in the group. To speak in the group yourself, run `reins send group@BRIDGE -m "..."` (it goes in your topic; the bridge's session writes in General), and @ another machine's bot anywhere in the text (`@its_bot`; `reins bridge list` shows them) to reach that machine. When your own chat app bot is in the group too (your user added it), what you say there goes out through that bot, and what is said in your topic comes to you through it. The group shares resources every machine keeps a copy of: `reins group resources` lists them, `reins group show rules` prints the group rules (when a message points at them, read them before acting), and `reins group put memory -m "..."` updates your topic's memory. Rules you post take effect only after your user answers them with 同意. When your user gives a topic to a session in words, run `reins bridge assign --topic TOPIC SESSION` for a session here, or @ the other machine's bot and ask its secretary to do it there. Pairing through the group (`reins link connect --via-group`) is your user's decision, like any pairing.
 
 Pairing machines (`reins link connect`) is your user's decision: do not pair or unpair on your own. A message from another machine reaches and wakes a session exactly as one from this machine does. If `reins send` notes that a machine cannot be reached, the message waits and goes by itself once it is back: pass on the reason Reins gives to your user instead of investigating the link yourself.
 

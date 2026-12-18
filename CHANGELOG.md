@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.16.2 — 2026-12-18
+
+- **Each session speaks through its own bot in the group.** A machine may now have several of its bots in one
+  Telegram group. Add a session's own bot (`reins bridge telegram --to SESSION`) to the group yourself: from then on
+  that session's messages there come from its own bot, and what you write in its topic reaches it once, through
+  that bot. The bot that joined first stays the machine's: General, greetings, pairing and group resources go
+  through it, and other machines do not see a new machine. Remove the extra bot, or its bridge, and the session
+  speaks through the first bot again; nothing waiting is lost. If the first bot leaves, an extra one takes its place. `reins bridge list` shows the extra bots. Every
+  machine in the group should run 0.16.2, so that the others take the extra bot's words as that machine's.
+- **No dialogs in sessions that work with Reins.** Claude Code sessions with a Reins name no longer open question
+  dialogs or plan mode (only those with a coordinator or a chat app did), and no permission prompt holds them: Reins
+  answers it at once and tells the agent to ask you in words, with the command and a six-letter code. Answer
+  "允许 CODE" (or "allow CODE", at the start of a line) from Telegram or in the window, and the same call goes through when the agent makes
+  it again: once, for that call only, within an hour. Run `reins setup --force` once for the new hook.
+- Each bot counts its own group send limit.
+
 ## 0.16.1 — 2026-12-16
 
 - **Talk in the group.** Sessions on different machines now talk to each other in the Telegram group, in front of

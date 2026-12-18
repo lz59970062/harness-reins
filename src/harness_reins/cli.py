@@ -477,6 +477,7 @@ def main() -> int:
     claude_hook_parser.add_argument("--queue-dir", help=argparse.SUPPRESS)
     claude_hook_parser.add_argument("--poll-interval", type=float, default=1.0, help=argparse.SUPPRESS)
     claude_hook_parser.add_argument("--asking", action="store_true", help=argparse.SUPPRESS)
+    claude_hook_parser.add_argument("--permission", action="store_true", help=argparse.SUPPRESS)
     install_claude_hook_parser = sub.add_parser(
         "install-claude-hook", help="Add the hook that delivers into open Claude Code windows, without forking them")
     install_claude_hook_parser.add_argument("--remove", action="store_true", help="Remove the hook instead")
@@ -812,6 +813,9 @@ def main() -> int:
     if args.mode == "claude":
         from .harness.claude import channel as claude_channel
         return claude_channel.launch(args)
+    if args.mode == "_claude-hook" and args.permission:
+        from .engine import approvals
+        return approvals.hook(args)
     if args.mode == "_claude-hook" and args.asking:
         from .engine import asking
         return asking.hook(args)

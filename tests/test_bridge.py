@@ -20,6 +20,9 @@ from test_messages import CLAUDE_SESSION, MessageTestCase, inside
 
 TOKEN = "123456789:AAFakeTokenForReinsTests_abcdefghijk"
 BOT = "42"  # the fake getMe id
+TOKEN2 = "987654321:AASecondFakeTokenForReinsTests_xyz"  # a second bot of the same machine (section 23)
+BOT2, BOT2_NAME = "43", "sci_test_bot"
+BOTS = {TOKEN: (42, "reins_test_bot"), TOKEN2: (43, BOT2_NAME)}
 CHAT, USER = 1001, 2002
 
 
@@ -60,24 +63,29 @@ class FakeTelegram:
                 else:
                     body = json.loads(raw or b"{}")
                 fake.calls.append((method, body))
-                if bot != f"bot{TOKEN}":
+                if bot[3:] not in BOTS:
                     return self.answer(401, {"ok": False, "error_code": 401, "description": "Unauthorized"})
+                own_id, own_name = BOTS[bot[3:]]
                 if method in fake.error:
                     status, text = fake.error[method]
                     return self.answer(status, {"ok": False, "error_code": status, "description": text})
                 if method == "getMe":
-                    return self.answer(200, {"ok": True, "result": {"id": 42, "is_bot": True, "username": "reins_test_bot"}})
+                    return self.answer(200, {"ok": True, "result": {"id": own_id, "is_bot": True, "username": own_name}})
                 if method == "getWebhookInfo":
                     return self.answer(200, {"ok": True, "result": {"url": fake.webhook}})
                 if method == "getUpdates":
                     offset = body.get("offset") or 0
-                    return self.answer(200, {"ok": True, "result": [u for u in fake.updates if u["update_id"] >= offset]})
+                    # An update marked "only" reaches that bot alone (its own chats, its own membership).
+                    return self.answer(200, {"ok": True, "result": [
+                        {key: value for key, value in u.items() if key != "only"} for u in fake.updates
+                        if u["update_id"] >= offset and u.get("only", own_id) == own_id]})
                 if method == "getFile":
                     path, _, size = fake.files[body["file_id"]]
                     return self.answer(200, {"ok": True, "result": {"file_path": path, "file_size": size}})
                 if str(body.get("message_thread_id")) in fake.gone_topics:
                     return self.answer(400, {"ok": False, "error_code": 400,
                                              "description": "Bad Request: message thread not found"})
+                body["bot"] = own_id
                 if method == "setMessageReaction":
                     fake.sent.append(dict(body, method=method, text=""))
                     return self.answer(200, {"ok": True, "result": True})
@@ -107,7 +115,7 @@ class FakeTelegram:
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
 
     def push(self, text=None, *, chat=CHAT, user=USER, kind="private", reply_to=None, photo=False, caption=None,
-             document=None, data=b"\x89PNG fake image", size=None, sticker=False):
+             document=None, data=b"\x89PNG fake image", size=None, sticker=False, only=None):
         message = {"message_id": 900 + self.next_update, "date": int(time.time()),
                    "chat": {"id": chat, "type": kind}, "from": {"id": user, "is_bot": False}}
         if text is not None:
@@ -126,7 +134,8 @@ class FakeTelegram:
             message["sticker"] = {"file_id": "s"}
         if reply_to is not None:
             message["reply_to_message"] = {"message_id": reply_to}
-        self.updates.append({"update_id": self.next_update, "message": message})
+        self.updates.append({"update_id": self.next_update, "message": message,
+                             **({"only": only} if only is not None else {})})
         self.next_update += 1
         return message
 

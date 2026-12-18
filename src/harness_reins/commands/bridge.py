@@ -84,7 +84,7 @@ def telegram(args: argparse.Namespace) -> int:
 
 
 def list_bridges(args: argparse.Namespace) -> int:
-    from ..engine import bridge_sync, link_sync
+    from ..engine import bridge_sync, link_sync, rooms
     from ..store import link
     queue = _queue(args)
     rows = []
@@ -114,7 +114,13 @@ def list_bridges(args: argparse.Namespace) -> int:
         if row["problem"]:
             print(f"    NOT GETTING THROUGH: {row['problem']}")
         for room in row["rooms"].values():
+            if rooms.is_extra(room):
+                print(f"    group {room.get('title') or room.get('id')}: an extra bot there; {row['to']} speaks "
+                      f"through it, the rest goes through the {room.get('extra_of')} bridge")
+                continue
             print(f"    group {room.get('title') or room.get('id')}{' (topics)' if room.get('forum') else ''}")
+            for extra in rooms.extra_bots(queue, room.get("id")):
+                print(f"      extra bot @{extra.get('bot')} -> {extra.get('session')}")
             for machine in row["machines"].values():
                 if machine.get("room") == room.get("id"):
                     print(f"      machine {machine.get('name')} through @{machine.get('bot')}")
@@ -132,23 +138,49 @@ def list_bridges(args: argparse.Namespace) -> int:
 
 
 def remove(args: argparse.Namespace) -> int:
+    from ..engine import rooms
     from ..store import link
     from ..store import records as queue_store
     queue = _queue(args)
+    kept: list[tuple[str, bytes, str]] = []  # group messages it had yet to say: another bot of this machine says them
     guard = link.lock(queue)
     try:
         if link.load_bridge(queue, args.name) is None:
             print(f"reins: no bridge is named {args.name}", file=sys.stderr)
             return 2
+        own_rooms = list(link.load_rooms(queue, args.name)["rooms"].values())
         link.remove_bridge(queue, args.name)
+        others = {str(entry.get("id")) for entry in own_rooms
+                  if any(rooms._key(entry.get("id")) in link.load_rooms(queue, str(bridge.get("name")))["rooms"]
+                         for bridge in link.bridges(queue))}  # rooms another bot of this machine is in
+        moved = set()
         for path in link.spool_files(link.outbox(queue, args.name)):
+            try:
+                room = json.loads(path.read_text(encoding="utf-8")).get("room")
+            except (OSError, ValueError, AttributeError):
+                room = None
+            if str(room) in others:
+                kept.append((path.name, path.read_bytes(), str(room)))
+                moved.add(path.stem)
             link.spool_remove(path)
         for record in link.all_sent(queue):
-            if record["sent"].get("bridge") == args.name and record["sent"].get("state") == "queued":
+            if str(record["id"]) in moved:
+                continue  # another bot of this machine in the group says it
+            if args.name in (record["sent"].get("bridge"), record["sent"].get("via")) \
+                    and record["sent"].get("state") == "queued":
                 record["sent"].update(state="failed", code="unpaired", reason="the bridge was removed", at=time.time())
                 link.save_sent(queue, record)
     finally:
         queue_store.release_owner_lock(guard, remove=False)
+    for entry in own_rooms:
+        if not rooms.is_extra(entry):
+            rooms.promote(queue, args.name, entry.get("id"))  # an extra bot there becomes the main one
+        else:
+            rooms.announce_bots(queue, entry.get("id"))  # the other machines forget it
+    for file_name, data, room in kept:
+        main = rooms.main_bridge(queue, room)
+        if main is not None:
+            link.spool_write(link.outbox(queue, main), file_name, data)
     print(f"Removed the {args.name} bridge. Messages already received stay; the bot itself is untouched in Telegram.")
     return 0
 
@@ -174,7 +206,7 @@ def assign(args: argparse.Namespace) -> int:
                 continue
             state = link.load_rooms(queue, str(bridge["name"]))
             for room in state["rooms"].values():
-                if room.get("forum") and (not room_text or str(room.get("id")) == room_text):
+                if room.get("forum") and not rooms.is_extra(room) and (not room_text or str(room.get("id")) == room_text):
                     found.append((str(bridge["name"]), state, room["id"]))
         if len(found) != 1:
             raise Refused("unknown_name", "no forum group with that topic reaches this machine" if not found else

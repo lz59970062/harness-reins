@@ -26,7 +26,8 @@ def _rooms(queue: Path, bridge_name: Optional[str]) -> list[tuple[str, dict]]:
         if bridge_name not in (None, bridge["name"]):
             continue
         for room in link.load_rooms(queue, str(bridge["name"]))["rooms"].values():
-            found.append((str(bridge["name"]), room))
+            if not room.get("extra_of"):  # an extra bot's room is its main bridge's (section 23)
+                found.append((str(bridge["name"]), room))
     found.sort(key=lambda item: (not (item[1].get("forum") and item[1].get("admin")), float(item[1].get("since") or 0)))
     return found
 

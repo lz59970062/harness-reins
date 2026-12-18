@@ -104,12 +104,15 @@ def parse_relay(text: str) -> Optional[dict[str, object]]:
 
 
 def hello_text(address: str, node: str, name: str, since: float,
-               resources: Optional[dict[str, int]] = None) -> str:
+               resources: Optional[dict[str, int]] = None, bots: Optional[list[str]] = None) -> str:
     """A machine telling another bot in the room who it is. ``since``: when it accepted the room;
-    ``resources``: the room's resources it holds, name -> version (section 20)."""
+    ``resources``: the room's resources it holds, name -> version (section 20); ``bots``: its extra bots in the
+    room, by username, whose sessions speak through them (section 23)."""
     body: dict[str, object] = {"node": node, "name": name, "since": since}
     if resources:
         body["resources"] = resources
+    if bots:
+        body["bots"] = sorted(bots)
     return f"{address}\n{HELLO_TAG}" + json.dumps(body, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
@@ -128,7 +131,13 @@ def parse_hello(text: str) -> Optional[dict[str, object]]:
     held = hello.get("resources")
     hello["resources"] = ({str(key): value for key, value in held.items() if type(value) is int}
                           if isinstance(held, dict) else {})
+    bots = hello.get("bots")
+    hello["bots"] = [str(bot).lower() for bot in bots if isinstance(bot, str) and bot][:BOTS_KEPT] \
+        if isinstance(bots, list) else []
     return hello
+
+
+BOTS_KEPT = 20  # extra bots one machine may name in a room
 
 
 def addressed_to_all(text: str) -> bool:

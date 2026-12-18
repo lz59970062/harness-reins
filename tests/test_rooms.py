@@ -182,7 +182,7 @@ class RelayTests(RoomTestCase):
     def test_a_room_gets_at_most_its_messages_a_minute(self):
         self.meet()
         self.addCleanup(setattr, bridge_sync, "ROOM_PER_MINUTE", bridge_sync.ROOM_PER_MINUTE)
-        bridge_sync.ROOM_PER_MINUTE = len(bridge_sync._room_sends.get(str(ROOM), [])) + 1  # room for one more
+        bridge_sync.ROOM_PER_MINUTE = len(bridge_sync._room_sends.get(f"{BOT}:{ROOM}", [])) + 1  # room for one more
         for text in ("one", "two"):
             self.assertEqual(self.reins(self.secretary, "send", "planner@gpu2", "-m", text)[0], 0)
         self.sync()

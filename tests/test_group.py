@@ -142,6 +142,19 @@ class TalkingTests(GroupTestCase):
         self.assertEqual([(post["chat_id"], post.get("message_thread_id")) for post in posts[-2:]],
                          [(ROOM, self.fake.next_topic), (ROOM, None)])
 
+    def test_the_secretary_given_a_topic_posts_there(self):
+        self.assertEqual(self.reins({}, "bridge", "assign", "--topic", "90", "secretary")[0], 0)
+        self.assertEqual(self.reins(self.secretary, "send", "group@sec", "-m", "from the office")[0], 0)
+        self.sync()
+        [post] = [sent for sent in self.fake.sent if sent["method"] == "sendRichMessage"
+                  and sent["text"] == "from the office"]
+        self.assertEqual((post["chat_id"], post.get("message_thread_id")), (ROOM, 90))
+        # Its private chat stays its own: me@sec does not go to the group.
+        self.assertEqual(self.reins(self.secretary, "send", "me@sec", "-m", "just you")[0], 0)
+        self.sync()
+        [post] = [sent for sent in self.fake.sent if sent["text"] == "just you"]
+        self.assertNotEqual(post["chat_id"], ROOM)
+
 
 class OwnershipTests(GroupTestCase):
     def setUp(self):

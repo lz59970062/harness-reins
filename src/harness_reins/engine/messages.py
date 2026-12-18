@@ -630,7 +630,8 @@ def _placement(queue: Path, bridge: Mapping[str, object], sender: Optional[str],
 def _group_placement(queue: Path, bridge: Mapping[str, object], sender: Optional[str],
                      parent: Optional[Mapping[str, object]]) -> dict[str, object]:
     """Where group@<bridge> writes: after the message it answers; else in the sender's topic (made when it has
-    none), the secretary and a shell in General; in a group without topics, in the group."""
+    none); the bridge's own session in the topic given to it when it has one, else like a shell in General; in a
+    group without topics, in the group."""
     if parent is not None:
         local = parent["local"]
         if local.get("room") is None:
@@ -644,7 +645,12 @@ def _group_placement(queue: Path, bridge: Mapping[str, object], sender: Optional
         raise rules.Refused("unknown_peer", f"the {bridge['name']} bot is in no group yet: add it to one yourself; "
                                             "nothing was sent")
     room = accepted[0]
-    if not (room.get("forum") and room.get("admin")) or not sender or sender == bridge.get("to"):
+    if not (room.get("forum") and room.get("admin")) or not sender:
+        return {"room": room["id"], "topic": None}
+    if sender == bridge.get("to"):  # its own topic, if it was given one; it never makes one: General is its place
+        for binding in state["topics"].values():
+            if binding.get("room") == room["id"] and binding.get("session") == sender and not binding.get("closed"):
+                return {"room": room["id"], "topic": binding.get("topic")}
         return {"room": room["id"], "topic": None}
     return _placement(queue, bridge, sender, None) or {"room": room["id"], "topic": None}
 

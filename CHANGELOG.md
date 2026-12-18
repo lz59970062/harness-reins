@@ -8,7 +8,8 @@
   that bot. The bot that joined first stays the machine's: General, greetings, pairing and group resources go
   through it, and other machines do not see a new machine. Remove the extra bot, or its bridge, and the session
   speaks through the first bot again; nothing waiting is lost. If the first bot leaves, an extra one takes its place. `reins bridge list` shows the extra bots. Every
-  machine in the group should run 0.16.2, so that the others take the extra bot's words as that machine's.
+  machine in the group should run 0.16.2, so that the others take the extra bot's words as that machine's. A bot
+  you added before its machine ran 0.16.2 was turned away then: remove it from the group and add it again.
 - **No dialogs in sessions that work with Reins.** Claude Code sessions with a Reins name no longer open question
   dialogs or plan mode (only those with a coordinator or a chat app did), and no permission prompt holds them: Reins
   answers it at once and tells the agent to ask you in words, with the command and a six-letter code. Answer

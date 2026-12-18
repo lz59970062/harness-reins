@@ -103,10 +103,13 @@ How it holds together:
   them. A loop across machines is not detected; `reins team show` on each machine shows it, and `release` undoes it.
 - **Visible.** Each change sends the sessions it concerns a message saying what changed, so the messages are the
   record. Unpairing a machine also ends every coordinator role it held here, and the collaborators are told.
-- **No dialogs where nobody answers.** A session with a coordinator never opens a dialog (a question with options, a
-  plan to approve), and neither does any session you talk to from Telegram. In Claude Code, Reins refuses question
-  dialogs and plan mode there; Codex, Pi and Antigravity follow the rule from their skill and the notice they get. A session with no coordinator,
-  at the top of a team or on its own, may open one at the terminal.
+- **No dialogs.** A session that works with Reins never waits on a dialog: no question with options, no plan to
+  approve, no permission prompt. In Claude Code, Reins refuses question dialogs and plan mode for every session
+  with a Reins name, and answers a permission prompt at once instead of showing it: the agent is told to ask you
+  in words, with the command and a six-letter code. Answer "允许 CODE" (or "allow CODE", at the start of a line) from Telegram or in the
+  window, and the agent makes the same call again, which then goes through: once, for that call only, within an
+  hour. Run `reins setup --force` once for this. Codex, Pi and Antigravity follow the rule from their skill and
+  the notice they get. A session Reins does not know keeps its dialogs.
 
 Only you set teams: `reins team assign` and `release` refuse to run inside an agent session, and an agent that starts
 a session can make only itself its coordinator. This guards against mistakes, not against a determined agent: an
@@ -270,6 +273,7 @@ Add the bots to one Telegram group and every machine and session is in one place
 - **One topic per department.** In a group with Topics, each session gets a topic named after it the first time it runs `reins send me@sec`; its reports go there, and what you write in that topic reaches only that session. What you write in General reaches the secretary (the bridge's `--to` session) of the machine that joined the group first. While a topic is closed its session writes in General, and back in the topic once it reopens. A bot that is not an admin, or may not make topics, sends the reports privately as before.
 - **Give topics out in words.** Tell the secretary "Finance goes to analyst on lizhi-ms": for a session here it runs `reins bridge assign`; for one on another machine it @s that machine's bot to pass it on. The bot then says in the topic whose it is now, and every machine follows the latest such note.
 - **Group resources.** Group rules, topic memories and shared files, with a copy on every machine; the original is a file message in the "群资源" topic. Post a text file in the group with the caption `#群资源 NAME` to publish or update one; `rules` is the group rules. Sessions read them with `reins group resources` and `reins group show rules` and publish with `reins group put NAME` (`memory` is their topic's memory). Rules a session posts take effect once you say 同意 (or approve) in the 群资源 topic; with several versions waiting, reply to the one you mean. A machine that joins late or was off for long gets what it lacks when it greets; `reins group sync` greets again by hand.
+- **Each session with its own bot.** A session that has its own bot (`reins bridge telegram --to SESSION`) can have that bot in the group too: add it yourself, and from then on the session's messages in the group come from its own bot, and what you write in its topic reaches it once, through that bot. General, greetings and pairing stay with the machine's first bot. Remove the extra bot and its session speaks through the first bot again; nothing waiting is lost.
 - **Pair directly through the group.** `reins link connect --via-group MACHINE --ssh THIS_MACHINE_SSH` (or `--dir SHARED_DIR`): the bot asks you in the group, and only after you say 同意 in General (or reply it to the question) do the two machines exchange the address and key (a shared folder's key is worked out by Diffie-Hellman and never posted), pair by themselves and report in the group.
 
 What you do:
@@ -279,7 +283,7 @@ What you do:
    bots admins. Tick only "Manage Topics" and turn off everything else, above all "Add Members" and "Add Admins":
    then a leaked bot token cannot slip a fake bot into the group.
 
-A bot uses only groups you added it to, and in them listens only to you and to bots it has greeted (greetings happen by themselves when a bot joins, a missed one is made up the next time the other bot speaks, and a bot someone else added is ignored). Group messages carry no pairing key, so anyone who can add a bot to the group could pass for one of your machines: keep only yourself and your bots there, and let only admins add members. Each machine joins with one bot. `reins bridge list` shows each group, the machines met there and who has which topic.
+A bot uses only groups you added it to, and in them listens only to you and to bots it has greeted (greetings happen by themselves when a bot joins, a missed one is made up the next time the other bot speaks, and a bot someone else added is ignored). Group messages carry no pairing key, so anyone who can add a bot to the group could pass for one of your machines: keep only yourself and your bots there, and let only admins add members. A machine may add more of its bots: the first one it joined with stays the machine's (General, greetings, pairing), and each extra bot speaks for its own session. `reins bridge list` shows each group, its extra bots, the machines met there and who has which topic.
 
 If your Telegram account were stolen, the thief could write to your agents as you; what an agent may do is still decided by its own session's permissions.
 

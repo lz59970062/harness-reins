@@ -95,7 +95,7 @@ def connect_ssh(queue: Path, host: str, *, alias: Optional[str] = None, wake: st
         if earlier.get("host") == host or (alias is not None and earlier.get("alias") == alias):
             raise Refused("already_paired", f"{host} is already paired as {earlier['alias']}. To pair again, first run: "
                                             f"reins link remove {earlier['alias']}")
-    answer = mailbox.ssh_call(host, ["--hello"], linkwire.hello(node, linkwire.own_alias()), HELLO_TIMEOUT)
+    answer = mailbox.ssh_call(host, ["--hello"], linkwire.hello(node, link.node_name(queue)), HELLO_TIMEOUT)
     if isinstance(answer, dict) and answer.get("error"):
         raise Refused(str(answer.get("code") or "invalid_record"), f"{host}: {answer['error']}")
     welcome = linkwire.check_hello(answer, "welcome")
@@ -139,7 +139,7 @@ def serve_hello(queue: Path, request: object) -> dict[str, object]:
                                       features=features, transport="ssh", role="host", state="active", wake="resume"))
     finally:
         queue_store.release_owner_lock(guard, remove=False)
-    return {"schema": linkwire.LINK_SCHEMA, "kind": "welcome", "node": node, "name": linkwire.own_alias(),
+    return {"schema": linkwire.LINK_SCHEMA, "kind": "welcome", "node": node, "name": link.node_name(queue),
             "pair": pair, "key": key, "protocol": protocol, "features": features}
 
 
@@ -178,7 +178,7 @@ def invite_dir(queue: Path, directory: str, *, alias: Optional[str] = None, wake
     node = _node(queue)
     pair, key = linkwire.new_pair_id(), key or linkwire.new_key()
     root = _pair_root(directory, pair, via)
-    offer = linkwire.signed(key, linkwire.hello(node, linkwire.own_alias(), pair=pair))
+    offer = linkwire.signed(key, linkwire.hello(node, link.node_name(queue), pair=pair))
     box = dir_mailbox(root, via)
     if isinstance(box, mailbox.SshMailbox):
         box.create()
@@ -226,7 +226,7 @@ def join_dir(queue: Path, directory: str, code: str, *, alias: Optional[str] = N
     if offer["node"] == node:
         raise Refused("invalid_record", "that offer came from this machine's own Reins")
     accept = linkwire.signed(key, {"schema": linkwire.LINK_SCHEMA, "kind": "accept", "node": node,
-                                   "name": linkwire.own_alias(), "pair": pair, "protocol": protocol,
+                                   "name": link.node_name(queue), "pair": pair, "protocol": protocol,
                                    "features": features})
     if not box.put("hello", "accept.json", linkwire.canonical(accept)):
         # Someone accepted already. If it was this machine (it stopped before saving), finish now.

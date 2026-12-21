@@ -147,12 +147,15 @@ def _is_alias(text: str) -> bool:
 
 
 def _met(queue: Path) -> list:
-    """(bridge, machine) for every machine a bridge's bot met in a group."""
-    from ..store import link
+    """(bridge, machine) for every distinct node met in an active room of a paired bridge."""
+    from ..engine import rooms
+    seen: set[str] = set()
     found = []
-    for bridge in link.bridges(queue):
-        state = link.load_rooms(queue, str(bridge["name"]))
-        found += [(str(bridge["name"]), machine) for machine in state["machines"].values()]
+    for bridge_name, _, machine in rooms.room_machines(queue):
+        node = str(machine["node"])
+        if node not in seen:
+            seen.add(node)
+            found.append((bridge_name, machine))
     return found
 
 
@@ -195,16 +198,31 @@ def list_peers(args: argparse.Namespace) -> int:
             "joined_with_code": bool(peer.get("join")), "known_as": peer.get("known_as"),
             "channel": _channel(queue, alias, peer),
         })
-    paired = {row.get("node") for row in rows} | {row.get("alias") for row in rows}  # a pending one has no node yet
-    groups = [{"alias": machine.get("name"), "node": machine.get("node"), "state": "group",
-               "bot": machine.get("bot"), "bridge": bridge_name, "channel": "group"}
-              for bridge_name, machine in _met(queue)
-              if machine.get("node") not in paired and machine.get("name") not in paired]
+    paired_nodes = {row.get("node") for row in rows if row.get("node")}
+    pending_aliases = {row.get("alias") for row in rows if not row.get("node")}
+    met = _met(queue)
+    name_counts: dict[object, set[object]] = {}
+    for _, machine in met:
+        if machine.get("name") and machine.get("node"):
+            name_counts.setdefault(machine["name"], set()).add(machine["node"])
+    groups = []
+    for bridge_name, machine in met:
+        node = machine.get("node")
+        name = machine.get("name")
+        if node in paired_nodes or (node is None and name in pending_aliases):
+            continue
+        duplicate = len(name_counts.get(name, set())) > 1
+        address = node if duplicate and isinstance(node, str) else name
+        groups.append({"alias": address, "machine": name, "node": node, "duplicate_name": duplicate,
+                       "state": "group", "bot": machine.get("bot"), "bridge": bridge_name, "channel": "group"})
     if args.json:
         print(json.dumps(rows + groups, ensure_ascii=False, indent=2))
         return 0
     for row in groups:
-        print(f"{row['alias']:<16} group    no direct link; messages go through the group of the {row['bridge']} "
+        dup = (f" (machine {row['machine']}, duplicate name; address as NAME@{row['alias']}"
+               + (f" or NAME@{str(row['bot']).lower()}" if row.get("bot") else "") + ")"
+               if row["duplicate_name"] else "")
+        print(f"{row['alias']:<18} group    no direct link{dup}; messages go through the group of the {row['bridge']} "
               f"bridge (@{row['bot']}). To pair directly: reins link connect --via-group {row['alias']} ...")
     if groups and not rows:
         return 0

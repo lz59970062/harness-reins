@@ -110,7 +110,7 @@ def daemon(args: argparse.Namespace) -> int:
 
         processed = 0
         while True:
-            if os.name == "nt" and consume_daemon_reload_request(root, filename="daemon-stop.json"):
+            if consume_daemon_reload_request(root, filename="daemon-stop.json"):
                 stop_requested = True
                 reload_requested = True
             if consume_daemon_reload_request(root):
@@ -236,8 +236,8 @@ def daemon_supports_hot_reload(
     return isinstance(identity, dict) and bool(identity) and daemon_process_identity(pid) == identity
 
 
-def send_standalone_reload(pid: int, *, expected_queue: Path | None = None) -> bool:
-    """Reload only a verified daemon; Linux pins the target before rechecking."""
+def _signal_standalone(pid: int, *, expected_queue: Path | None, sig: int | None, request_filename: str) -> bool:
+    """Signal only a verified daemon; Linux pins the target before rechecking."""
     if not daemon_supports_hot_reload(pid, expected_queue=expected_queue):
         return False
     payload = read_daemon_runtime()
@@ -248,15 +248,28 @@ def send_standalone_reload(pid: int, *, expected_queue: Path | None = None) -> b
     identity = payload.get("process_identity")
     if not isinstance(identity, dict):
         return False
-    if sys.platform in ("darwin", "win32"):
+    if sys.platform in ("darwin", "win32") or sig is None:
         # macOS has no pidfd signal. The lock-owning daemon verifies this
         # request against itself, avoiding a check-then-kill PID reuse race.
+        # A stop always goes this way: the daemon drains its delivery workers
+        # and exits through its own finally block, never killed mid-round.
         root = Path(str(payload.get("queue_dir", "")))
         if not root.is_absolute():
             return False
-        queue_store.write_request(root / "daemon-reload.json", {"pid": pid, "process_identity": identity})
+        queue_store.write_request(root / request_filename, {"pid": pid, "process_identity": identity})
         return True
-    return linux_platform.signal_if_identity_matches(pid, identity, signal.SIGHUP)
+    return linux_platform.signal_if_identity_matches(pid, identity, sig)
+
+
+def send_standalone_reload(pid: int, *, expected_queue: Path | None = None) -> bool:
+    """Reload only a verified daemon; Linux pins the target before rechecking."""
+    return _signal_standalone(pid, expected_queue=expected_queue, sig=signal.SIGHUP,
+                              request_filename="daemon-reload.json")
+
+
+def send_standalone_stop(pid: int, *, expected_queue: Path | None = None) -> bool:
+    """Stop only a verified daemon so setup can launch a new build in its place."""
+    return _signal_standalone(pid, expected_queue=expected_queue, sig=None, request_filename="daemon-stop.json")
 
 
 def consume_daemon_reload_request(root: Path, *, filename: str = "daemon-reload.json") -> bool:

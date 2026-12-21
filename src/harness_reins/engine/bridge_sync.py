@@ -380,7 +380,9 @@ def send_once(queue: Path, name: str, bot: telegram.Telegram, identity: str) -> 
     if bridge.get("chat") is None or str(bridge.get("bot_id")) != identity:
         return 0
     count = 0
-    for path in link.spool_files(link.outbox(queue, name), 20):
+    for path in link.spool_files(link.outbox(queue, name), 100):
+        if count >= 20:
+            break
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -388,9 +390,11 @@ def send_once(queue: Path, name: str, bot: telegram.Telegram, identity: str) -> 
         except (OSError, ValueError):
             link.spool_remove(path)
             continue
-        if record.get("kind") in ("mark", "notice", "announce"):  # best effort: never retried, never an error
+        if record.get("kind") in ("mark", "notice", "announce", "discover"):  # best effort: never retried or an error
             try:
-                if record["kind"] == "mark":
+                if record["kind"] == "discover":  # reins group sync: greet the room's bots not met yet (section 25)
+                    rooms.discover(queue, name, bot, record.get("room"), force=True)
+                elif record["kind"] == "mark":
                     bot.mark(record.get("room"), record.get("message_id"))
                 elif record["kind"] == "announce":
                     announce(queue, name, bot, record.get("room"), record.get("topic"), str(record.get("session")))
@@ -414,6 +418,25 @@ def send_once(queue: Path, name: str, bot: telegram.Telegram, identity: str) -> 
                     raise
                 rooms._alert(queue, name, f"resource-{record.get('name')}",
                              f"the resource {record.get('name')} could not be posted in the group: {exc}")
+            link.spool_remove(path)
+            count += 1
+            continue
+        if record.get("kind") == "relay_receipt":
+            room = record.get("room")
+            if room is not None and _room_busy(f"{identity}:{room}", time.time()):
+                continue
+            if room is not None:
+                _room_sends.setdefault(f"{identity}:{room}", []).append(time.time())
+            try:
+                text = chat.receipt_text(
+                    bot.address(str(record["to_bot"])), str(record["id"]), str(record["state"]),
+                    code=str(record["code"]) if record.get("code") else None,
+                    reason=str(record["reason"]) if record.get("reason") else None,
+                    recipient=str(record["recipient"]) if record.get("recipient") else None)
+                bot.send(room, text, record.get("reply_to"), record.get("topic"))
+            except chat.ChatError as exc:
+                if not exc.permanent:
+                    raise
             link.spool_remove(path)
             count += 1
             continue

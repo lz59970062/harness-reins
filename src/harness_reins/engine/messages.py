@@ -233,12 +233,23 @@ def send(queue: Path, args: argparse.Namespace, to: str, *, subject: Optional[st
         raise rules.Refused("invalid_record", f"--attach reaches only a chat app bridge (NAME@BRIDGE), not {to}; "
                                               "between sessions, pass a file with --ref path:PATH. Nothing was sent.")
     if alias is not None:
-        peer = link.load_peer(queue, alias)
+        parent_node = None
+        if reply_to is not None:
+            parent = link.load_message(queue, reply_to)
+            if parent is not None and parent["local"].get("peer"):
+                candidate = (parent.get("from") or {}).get("node")
+                if isinstance(candidate, str) and candidate and alias in (parent["local"].get("peer"), candidate):
+                    parent_node = candidate
+        peer = link.peer_by_node(queue, parent_node) if parent_node is not None else link.load_peer(queue, alias)
+        if peer is None and parent_node is None and linkwire.is_node_id(alias):
+            peer = link.peer_by_node(queue, alias)
         active = peer is not None and peer.get("state") == "active"
-        route = (_room_route(queue, alias, str(peer["node"]) if active else None)
-                 if not active or _link_down(queue, alias, time.time()) else None)
-        return _send_remote(queue, args, name, alias, subject=subject, body=body, refs=refs, wake=wake,
-                            reply_to=reply_to, held=held, route=route)
+        peer_alias = str(peer["alias"]) if active else alias
+        target_node = parent_node or (str(peer["node"]) if active else None)
+        route = (_room_route(queue, alias, target_node)
+                 if not active or _link_down(queue, peer_alias, time.time()) else None)
+        return _send_remote(queue, args, name, peer_alias if active else alias, subject=subject, body=body, refs=refs,
+                            wake=wake, reply_to=reply_to, held=held, route=route)
     rules.validate_address(to)
     rules.validate_body(body)
     queue_store.ensure_daemon_dirs(queue)
@@ -351,7 +362,11 @@ def send_many(queue: Path, args: argparse.Namespace, names: list[str], *, subjec
                 raise rules.Refused("invalid_record", f"--attach reaches only a chat app bridge, not {to}; "
                                                       "nothing was sent to anyone.")
             elif alias is not None:
-                _active_peer(queue, alias)
+                peer = link.load_peer(queue, alias) or (
+                    link.peer_by_node(queue, alias) if linkwire.is_node_id(alias) else None)
+                active = peer is not None and peer.get("state") == "active"
+                if not active and _room_route(queue, alias, None) is None:
+                    _active_peer(queue, alias)
             elif link.load_session(queue, name) is None:
                 raise rules.Refused("unknown_name", f"no session is named {name}; nothing was sent to anyone.")
             elif pending >= limits["pending_messages"]:
@@ -413,22 +428,14 @@ def _link_down(queue: Path, alias: str, now: float) -> bool:
 
 
 def _room_route(queue: Path, alias: str, node: Optional[str]) -> Optional[dict[str, object]]:
-    """A shared room where this machine met a bot of the machine ``node`` (or, with no pairing, named ``alias``):
-    {bridge, room, bot, node}. None when there is none."""
-    for bridge in link.bridges(queue):
-        if bridge.get("chat") is None:
-            continue
-        state = link.load_rooms(queue, str(bridge["name"]))
-        for machine in state["machines"].values():
-            if (machine.get("node") == node if node is not None else machine.get("name") == alias) \
-                    and rooms._key(machine.get("room")) in state["rooms"]:
-                return {"bridge": str(bridge["name"]), "room": machine["room"], "bot": machine.get("bot"),
-                        "node": str(machine["node"])}
-    return None
+    """A shared room where this machine met a bot of ``node`` (or, with no pairing, ``alias``):
+    {bridge, room, bot, node}. None when there is none; refuses with ``ambiguous_peer`` if several
+    distinct nodes share ``alias``."""
+    return rooms.resolve_machine(queue, alias, node=node)
 
 
 def _relay_wire(record: Mapping[str, object], alias: str, route: Mapping[str, object],
-                parent: Optional[Mapping[str, object]] = None) -> str:
+                parent: Optional[Mapping[str, object]] = None, *, own_name: Optional[str] = None) -> str:
     """What _bridge-sync posts in the room for a message to ``alias``; a reply answers its parent's room message."""
     message = {key: value for key, value in record.items() if key != "sent"}
     local = (parent or {}).get("local") or {}
@@ -436,7 +443,7 @@ def _relay_wire(record: Mapping[str, object], alias: str, route: Mapping[str, ob
     return json.dumps({"id": record["id"], "kind": "relay", "room": route["room"], "to_bot": route["bot"],
                        "topic": local.get("topic") if same_room else None,
                        "reply_to": local.get("room_message_id") if same_room else None,
-                       "sender": f"{message['from'].get('name') or rules.SHELL_SENDER}@{linkwire.own_alias()}",
+                       "sender": f"{message['from'].get('name') or rules.SHELL_SENDER}@{own_name or linkwire.own_alias()}",
                        "recipient": f"{message['to']['name']}@{alias}", "message": message}, ensure_ascii=False)
 
 
@@ -454,7 +461,8 @@ def _send_remote(queue: Path, args: argparse.Namespace, name: str, alias: str, *
         parent = None
         if reply_to is not None:
             parent = link.load_message(queue, reply_to)
-            if parent is None or parent["local"].get("peer") != alias:
+            if (parent is None or not parent["local"].get("peer")
+                    or (parent.get("from") or {}).get("node") != peer["node"]):
                 raise rules.Refused("unknown_name", f"no message {reply_to} from {alias} on this machine")
         limits = link.limits(queue)
         now = time.time()
@@ -482,7 +490,8 @@ def _send_remote(queue: Path, args: argparse.Namespace, name: str, alias: str, *
         if route is None:
             record["sent"]["wire"] = linkwire.encode(linkwire.wrap(peer, node, "message", message)).decode("utf-8")
         else:
-            record["sent"].update(via=route["bridge"], wire=_relay_wire(record, alias, route, parent))
+            record["sent"].update(via=route["bridge"],
+                                  wire=_relay_wire(record, alias, route, parent, own_name=link.node_name(queue)))
         if remind:  # kept here only: the other machine never sees it, the answer comes back to this one
             record["sent"]["remind"] = dict(remind, since=now, at=now + remind["after"])
         link.save_sent(queue, record)
@@ -746,15 +755,103 @@ def _admit_relay(queue: Path, bridge: Mapping[str, object], incoming: Mapping[st
         raise rules.Refused("invalid_record", "a relayed message needs its machine and its record")
     peer = next((item for item in link.peers(queue) if item.get("node") == node and item.get("state") == "active"), None)
     if peer is None:
-        alias = rules.validate_name(incoming.get("machine"))
-        clash = link.load_peer(queue, alias) or link.load_bridge(queue, alias)
-        if clash is not None:
-            raise rules.Refused("identity_mismatch", f"a machine in the room calls itself {alias}, which is already "
-                                                     "the name of a pairing or bridge here")
+        alias = rooms.machine_alias(queue, node, incoming.get("machine"), incoming.get("from_bot"))
         peer = {"alias": alias, "node": node}
     _admit_remote(queue, peer, _own_node(queue), message,
                   relay={"via": str(bridge["name"]), "room": incoming.get("room"), "topic": incoming.get("topic"),
                          "room_message_id": incoming.get("message_id")})
+
+
+def _queue_relay_receipt(queue: Path, bridge_name: str, record: Mapping[str, object], exc: rules.Refused) -> None:
+    """Send a one-way rejection receipt back in the room for an actionable delivery failure.
+
+    Never bounces rate/hop limits, identity mismatches, messages not addressed to this node, or peers that
+    did not advertise ``receipt`` support in their room greeting (keeps 0.16.3 peers free of stray replies).
+    """
+    if exc.code not in ("unknown_name", "expired", "unsupported_capability", "invalid_record"):
+        return
+    message = record.get("message")
+    from_bot, room, sender_node = record.get("from_bot"), record.get("room"), record.get("node")
+    if (not isinstance(message, dict) or not isinstance(from_bot, str) or not from_bot or room is None
+            or not isinstance(sender_node, str)):
+        return
+    message_id = message.get("id")
+    if not rules.is_message_id(message_id):
+        return
+    if not rooms.supports_feature(queue, bridge_name, sender_node, "receipt"):
+        return
+    own_node = _own_node(queue)
+    sender, target = message.get("from"), message.get("to")
+    if (not isinstance(sender, dict) or sender.get("node") != sender_node
+            or not isinstance(target, dict) or target.get("node") != own_node):
+        return
+    try:
+        to_name = rules.validate_name(target.get("name"))
+    except rules.Refused:
+        to_name = None
+    recipient = f"{to_name}@{link.node_name(queue)}" if to_name else None
+    payload = {
+        "kind": "relay_receipt", "id": str(message_id), "room": room, "topic": record.get("topic"),
+        "reply_to": record.get("message_id"), "to_bot": from_bot,
+        "state": "expired" if exc.code == "expired" else "rejected",
+        "code": exc.code, "reason": _short(str(exc), 300) or exc.code, "recipient": recipient,
+    }
+    receipt_key = linkwire.local_root(sender_node, str(message_id))
+    link.spool_write(link.outbox(queue, bridge_name), f"k-rcpt-{receipt_key}.json",
+                     json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+
+
+def _import_relay_receipt(queue: Path, incoming: Mapping[str, object]) -> None:
+    """Record a rejection receipt returned through a shared room, and notify the local sending session once."""
+    node, receipt = incoming.get("node"), incoming.get("receipt")
+    if not isinstance(node, str) or not isinstance(receipt, dict):
+        raise rules.Refused("invalid_record", "a relay receipt needs its machine and its record")
+    message_id, state = receipt.get("id"), receipt.get("state")
+    if not rules.is_message_id(message_id) or state not in ("rejected", "expired"):
+        raise rules.Refused("invalid_record", "a relay receipt needs a message id and a rejection state")
+    now = time.time()
+    bounced: Optional[dict[str, object]] = None
+    guard = link.lock(queue)
+    try:
+        record = link.load_sent(queue, str(message_id))
+        if record is None or (record.get("to") or {}).get("node") != node:
+            return
+        if linkwire.moves_forward(record["sent"], str(state), now):
+            record["sent"].update(state=state, at=now, code=_short(receipt.get("code"), 64),
+                                  reason=_short(receipt.get("reason"), 500))
+            if isinstance(record["sent"].get("remind"), dict) and not record["sent"]["remind"].get("done"):
+                record["sent"]["remind"]["done"] = now
+            link.save_sent(queue, record)
+            bounced = dict(record)
+    finally:
+        queue_store.release_owner_lock(guard, remove=False)
+    if bounced is not None:
+        _bounce_sender(queue, bounced)
+
+
+def _bounce_sender(queue: Path, record: Mapping[str, object]) -> None:
+    """Tell the local sending session, once, that its remote message was not delivered."""
+    sender = (record.get("from") or {}).get("name")
+    if not isinstance(sender, str) or not sender or link.load_session(queue, sender) is None:
+        return
+    sent = record.get("sent") or {}
+    peer = sent.get("peer") or sent.get("bridge") or "another machine"
+    to = f"{(record.get('to') or {}).get('name')}@{peer}"
+    node = (record.get("to") or {}).get("node")
+    state = str(sent.get("state") or "rejected")
+    code = sent.get("code")
+    reason = _short(sent.get("reason"), 200) or f"the receiving machine marked it {state}"
+    where = f" (node {node})" if isinstance(node, str) and node and peer != node else ""
+    code_text = f" ({code})" if isinstance(code, str) and code else ""
+    subject = f"Undelivered message to {to}"
+    body = (f"Your message {record['id']} to {to}{where} (\"{record.get('subject')}\") was not delivered{code_text}: "
+            f"\"{reason}\" (the other machine's words).\n\nCheck the recipient session name and target machine (`reins link list` / "
+            "`reins session list`), or tell your user.")
+    try:
+        send(queue, argparse.Namespace(agent=None, session=None, queue_dir=str(queue), reins_notice=True),
+             sender, subject=subject, body=body, refs=[])
+    except (rules.Refused, OSError) as exc:
+        print(f"reins: warning: could not notify {sender} that {record.get('id')} was {state}: {exc}", file=sys.stderr)
 
 
 def _bridge_receipt(queue: Path, bridge: Mapping[str, object], receipt: Mapping[str, object]) -> None:
@@ -795,7 +892,13 @@ def import_bridges(queue: Path) -> None:
                 if record.get("kind") == "message":
                     _admit_from_bridge(queue, bridge, record)
                 elif record.get("kind") == "relay":
-                    _admit_relay(queue, bridge, record)
+                    try:
+                        _admit_relay(queue, bridge, record)
+                    except rules.Refused as exc:
+                        _queue_relay_receipt(queue, name, record, exc)
+                        raise
+                elif record.get("kind") == "relay_receipt":
+                    _import_relay_receipt(queue, record)
                 elif record.get("kind") == "receipt":
                     _bridge_receipt(queue, bridge, record)
                 elif record.get("kind") == "notice":
@@ -895,7 +998,8 @@ def _admit_remote(queue: Path, peer: Mapping[str, object], node: str, incoming: 
             raise rules.Refused("unknown_name", f"no session is named {name} on the receiving machine")
         if message.get("in_reply_to") is not None:
             parent = link.load_sent(queue, str(message["in_reply_to"]))
-            if (parent is None or parent["sent"].get("peer") != alias or parent.get("thread") != message["thread"]
+            if (parent is None or (parent.get("to") or {}).get("node") != peer["node"]
+                    or parent.get("thread") != message["thread"]
                     or message["hop"] != int(parent.get("hop") or 0) + 1):
                 raise rules.Refused("invalid_record", f"a reply must answer a message this machine sent to {alias}, "
                                                       "one hop further on the same thread")
@@ -927,17 +1031,25 @@ def _import_receipt(queue: Path, peer: Mapping[str, object], body: Mapping[str, 
     if not rules.is_message_id(message_id) or state not in linkwire.RECEIPT_STATES \
             or not isinstance(at, (int, float)) or isinstance(at, bool):
         raise rules.Refused("invalid_record", "a receipt needs a message id, a known state and a time")
+    bounced: Optional[dict[str, object]] = None
     guard = link.lock(queue)
     try:
         record = link.load_sent(queue, str(message_id))
-        if record is None or record["sent"].get("peer") != peer["alias"]:
+        if record is None or (record.get("to") or {}).get("node") != peer["node"]:
             return  # long gone here, or never sent to this machine
         if linkwire.moves_forward(record["sent"], str(state), float(at)):
             record["sent"].update(state=state, at=float(at), code=_short(body.get("code"), 64),
                                   reason=_short(body.get("reason"), 500))
+            if state in ("rejected", "expired") and isinstance(record["sent"].get("remind"), dict) \
+                    and not record["sent"]["remind"].get("done"):
+                record["sent"]["remind"]["done"] = float(at)
             link.save_sent(queue, record)
+            if state in ("rejected", "expired"):
+                bounced = dict(record)
     finally:
         queue_store.release_owner_lock(guard, remove=False)
+    if bounced is not None:
+        _bounce_sender(queue, bounced)
 
 
 def _import_names(queue: Path, peer: Mapping[str, object], body: Mapping[str, object]) -> None:
@@ -1330,7 +1442,8 @@ def _reroute(queue: Path, moment: float) -> None:
                     continue
                 parent = (link.load_message(queue, linkwire.local_root(str(peer["node"]), str(record["in_reply_to"])))
                           if record.get("in_reply_to") else None)  # in_reply_to names the other machine's id
-                record["sent"].update(via=route["bridge"], wire=_relay_wire(record, alias, route, parent))
+                record["sent"].update(via=route["bridge"],
+                                      wire=_relay_wire(record, alias, route, parent, own_name=link.node_name(queue)))
                 link.save_sent(queue, record)
                 _write_outbox(queue, record)
                 link.spool_remove(path)

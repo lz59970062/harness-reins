@@ -231,6 +231,19 @@ class SharedDirectoryTests(TwoMachines):
         sent = self.sent_state(item)
         self.assertEqual((sent["state"], sent["code"]), ("rejected", "unknown_name"))
         self.assertEqual(link.all_messages(self.b_queue), [])
+        bounces = [m for m in link.all_messages(self.queue) if m["subject"].startswith("Undelivered message")]
+        self.assertEqual(len(bounces), 1)
+        self.assertEqual(bounces[0]["to"]["name"], "planner")
+        self.assertIsNone(bounces[0]["from"]["name"])
+        self.assertIn(item["id"], bounces[0]["body"])
+        self.assertIn("unknown_name", bounces[0]["body"])
+
+    def test_a_paired_machine_can_also_be_addressed_by_its_node_id(self):
+        node_b = link.node_id(self.b_queue)
+        item = self.send(self.on_a, f"reviewer@{node_b}", "-m", "by node id")
+        self.carry()
+        self.assertEqual(self.sent_state(item)["state"], "forwarded")
+        self.assertEqual([m["body"] for m in link.all_messages(self.b_queue)], ["by node id"])
 
     def test_an_unpaired_machine_is_refused_at_once(self):
         code, _, err = self.reins(self.on_a, "send", "reviewer@elsewhere", "-m", "hi")

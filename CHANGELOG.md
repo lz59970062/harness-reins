@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.16.4 — 2026-12-21
+
+- **Machines that were never paired find each other in a group.** A bot now greets the admin bots already in a
+  group when it is added, and looks again (at most once an hour) when you write there, so two machines no longer
+  wait for each other's bot to speak first. `reins group sync` greets each admin bot by name at once. Every bot
+  needs Bot-to-Bot Communication Mode in BotFather (one side is not enough); when a bot writes to this machine's
+  bot but never answers its greeting, this machine's bot says so in the group.
+- **Several machines with one name.** Containers on one host report the same machine name; a message to that name
+  no longer goes to whichever was met first. Reins refuses it and lists them; address one as `NAME@<node id>` or
+  `NAME@<its bot>`, or give each node its own `name:` in `~/.reins/link/config.yaml` (or `REINS_NODE_NAME`).
+  `reins reply` always goes back to the node the message came from.
+- **A message refused on the other side comes back.** When the receiving machine refuses a message relayed through
+  a group (no such session, say), it tells the sender, whose state turns `rejected` and whose session is told,
+  instead of staying `published`. Both machines need 0.16.4 for this.
+- **`reins setup` replaces an older daemon without systemd.** In containers that run the daemon on their own, setup
+  used to reload the old daemon, which restarted the old version. It now stops it and starts the new one.
+
 ## 0.16.3 — 2026-12-21
 
 - **Antigravity (`agy >= 1.6`) delivers directly through the shared local CLI server — no more `reins wait`.**

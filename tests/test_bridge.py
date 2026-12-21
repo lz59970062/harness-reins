@@ -34,6 +34,7 @@ class FakeTelegram:
         self.webhook = ""
         self.gone_topics = set()  # topics deleted on Telegram's side
         self.forums = set()       # groups with topics turned on
+        self.admins = []          # getChatAdministrators: [(id, username, is_bot)]
         self.next_update, self.next_message, self.next_topic = 1, 500, 70
         fake = self
 
@@ -79,6 +80,10 @@ class FakeTelegram:
                     return self.answer(200, {"ok": True, "result": [
                         {key: value for key, value in u.items() if key != "only"} for u in fake.updates
                         if u["update_id"] >= offset and u.get("only", own_id) == own_id]})
+                if method == "getChatAdministrators":
+                    return self.answer(200, {"ok": True, "result": [
+                        {"status": "administrator", "user": {"id": uid, "username": uname, "is_bot": is_bot}}
+                        for uid, uname, is_bot in fake.admins]})
                 if method == "getFile":
                     path, _, size = fake.files[body["file_id"]]
                     return self.answer(200, {"ok": True, "result": {"file_path": path, "file_size": size}})

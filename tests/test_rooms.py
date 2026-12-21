@@ -11,7 +11,7 @@ from harness_reins.engine import bridge_sync, chat, messages, rooms, telegram
 from harness_reins.store import layout, link
 from harness_reins.store import records as queue_store
 
-from test_bridge import BOT, CHAT, USER, BridgeTestCase
+from test_bridge import BOT, CHAT, TOKEN, USER, BridgeTestCase
 from test_messages import CLAUDE_SESSION, inside
 
 ROOM = -100777
@@ -416,3 +416,330 @@ class ReviewFindingTests(RoomTestCase):
         self.assertEqual(self.reins(self.reviewer, "send", "me@sec", "-m", "back")[0], 0)
         self.sync()
         self.assertEqual(self.fake.sent[-1]["message_thread_id"], topic)
+
+
+class MultiNodeAndBounceTests(RoomTestCase):
+    """Multiple nodes sharing a hostname in one group, node-id routing, and undeliverable relay bounces."""
+
+    NODE1, BOT1_ID, BOT1_NAME = "n-1111111111111111", 701, "dispersion_lead_bot"
+    NODE2, BOT2_ID, BOT2_NAME = "n-2222222222222222", 702, "Steve_Strategybot"
+    SHARED_HOST = "857c3e78fef2"
+
+    def setUp(self):
+        super().setUp()
+        self.join()
+        self.node = link.node_id(self.queue)
+
+    def meet_both(self, *, features1=("receipt",), features2=("receipt",)):
+        for bot_id, bot_name, node, features in ((self.BOT1_ID, self.BOT1_NAME, self.NODE1, features1),
+                                                 (self.BOT2_ID, self.BOT2_NAME, self.NODE2, features2)):
+            self.fake.room_message(
+                chat.hello_text("/m@reins_test_bot", node, self.SHARED_HOST, time.time() + 5,
+                                features=list(features) if features else None),
+                room=ROOM, user=bot_id, bot=True, username=bot_name)
+        self.sync()
+
+    def relay_from(self, *, bot_id, bot_name, node, sender="codex", to="secretary", body="hi", to_node=None, **fields):
+        message = rules.new_message(node=node, sender_name=sender, sender_harness="codex", to=to,
+                                    subject="topic", body=body, refs=[], wake="never", thread=None, in_reply_to=None,
+                                    hop=0, ttl_days=7, now=time.time())
+        message["to"]["node"] = to_node or self.node
+        message.update(fields)
+        text = chat.relay_text("/m@reins_test_bot", message, f"{sender}@{self.SHARED_HOST}", f"{to}@here")
+        return message, self.fake.room_message(text, room=ROOM, user=bot_id, bot=True, username=bot_name)
+
+    def test_duplicate_machine_name_refuses_ambiguous_send_and_routes_by_node_or_bot(self):
+        self.meet_both()
+        mark = len(self.fake.sent)
+        code, _, err = self.reins(self.secretary, "send", f"codex@{self.SHARED_HOST}", "-m", "wrong?")
+        self.assertEqual(code, 2)
+        self.assertIn("ambiguous_peer", err)
+        self.assertIn(self.NODE1, err)
+        self.assertIn(self.NODE2, err)
+        self.assertIn(self.BOT2_NAME, err)
+        self.assertEqual(self.sent_since(mark), [])
+        self.assertEqual(link.all_sent(self.queue), [])
+
+        # Addressing by node id routes directly to node 2 (not node 1).
+        code, _, err = self.reins(self.secretary, "send", f"codex@{self.NODE2}", "-m", "for steve by node")
+        self.assertEqual(code, 0, err)
+        self.sync()
+        sent_by_node = self.fake.sent[-1]
+        self.assertTrue(sent_by_node["text"].startswith(f"/m@{self.BOT2_NAME}\n"))
+        relayed = chat.parse_relay(sent_by_node["text"])
+        self.assertEqual((relayed["to"]["node"], relayed["body"]), (self.NODE2, "for steve by node"))
+
+        # Addressing by lowercase bot username also routes directly to node 2.
+        code, _, err = self.reins(self.secretary, "send", f"codex@{self.BOT2_NAME.lower()}", "-m", "for steve by bot")
+        self.assertEqual(code, 0, err)
+        self.sync()
+        sent_by_bot = self.fake.sent[-1]
+        self.assertTrue(sent_by_bot["text"].startswith(f"/m@{self.BOT2_NAME}\n"))
+        relayed = chat.parse_relay(sent_by_bot["text"])
+        self.assertEqual((relayed["to"]["node"], relayed["body"]), (self.NODE2, "for steve by bot"))
+
+        # link list and bridge list expose unambiguous node ids.
+        code, out, err = self.reins({}, "link", "list", "--json")
+        self.assertEqual(code, 0, err)
+        rows = json.loads(out)
+        self.assertEqual({row["alias"] for row in rows}, {self.NODE1, self.NODE2})
+        self.assertTrue(all(row["duplicate_name"] for row in rows))
+        code, text_out, err = self.reins({}, "link", "list")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"--via-group {self.NODE2}", text_out)
+        code, bridge_out, err = self.reins({}, "bridge", "list")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"({self.NODE2})", bridge_out)
+        self.assertIn("duplicate name", bridge_out)
+
+        # --via-group also refuses ambiguous hostname, accepts node id, and records node id as peer alias.
+        shared = self.root / "shared"
+        shared.mkdir()
+        code, _, err = self.reins({}, "link", "connect", "--via-group", self.SHARED_HOST, "--dir", str(shared))
+        self.assertEqual(code, 2)
+        self.assertIn("ambiguous_peer", err)
+        code, _, err = self.reins({}, "link", "connect", "--via-group", self.NODE2, "--dir", str(shared))
+        self.assertEqual(code, 0, err)
+        self.sync()
+        ask_msg = self.fake.sent[-1]
+        self.assertTrue(ask_msg["text"].startswith(f"/m@{self.BOT2_NAME}\n"))
+        self.assertIn(self.NODE2, ask_msg["text"])
+        [ask_entry] = link.load_rooms(self.queue, "sec")["asks"].values()
+        self.assertEqual(ask_entry["peer_name"], self.NODE2)
+
+        # send_many refuses atomically on an ambiguous hostname without sending to anyone.
+        code, _, err = self.reins(self.secretary, "send", "reviewer", f"codex@{self.SHARED_HOST}", "-m", "all or none")
+        self.assertEqual(code, 2)
+        self.assertIn("ambiguous_peer", err)
+        self.assertEqual(link.all_messages(self.queue), [])
+
+    def test_reply_routes_to_exact_sender_node_even_when_machine_name_collides(self):
+        self.meet_both()
+        msg, posted = self.relay_from(bot_id=self.BOT2_ID, bot_name=self.BOT2_NAME, node=self.NODE2, body="from steve")
+        self.sync()
+        [arrived] = link.all_messages(self.queue)
+        self.assertEqual(arrived["local"]["peer"], self.NODE2)
+        self.assertEqual(self.reins(self.secretary, "reply", arrived["id"], "-m", "reply to steve")[0], 0)
+        self.sync()
+        answer = self.fake.sent[-1]
+        self.assertTrue(answer["text"].startswith(f"/m@{self.BOT2_NAME}\n"))
+        self.assertEqual(answer["reply_parameters"]["message_id"], posted["message_id"])
+        relayed = chat.parse_relay(answer["text"])
+        self.assertEqual((relayed["to"]["node"], relayed["in_reply_to"], relayed["hop"]), (self.NODE2, msg["id"], 1))
+
+        # Pre-upgrade record that still had local.peer == shared hostname also replies to exact sender node,
+        # even when another node (NODE1) is directly paired under that shared hostname!
+        link.save_peer(self.queue, {"schema": "reins.peer/1", "alias": self.SHARED_HOST, "node": self.NODE1,
+                                    "state": "active", "pair": "p-" + "a" * 16, "key": "00" * 32,
+                                    "protocol": 1, "features": []})
+        arrived["local"]["peer"] = self.SHARED_HOST
+        link.save_message(self.queue, arrived)
+        self.assertEqual(self.reins(self.secretary, "reply", arrived["id"], "-m", "legacy reply")[0], 0)
+        self.sync()
+        legacy = self.fake.sent[-1]
+        self.assertTrue(legacy["text"].startswith(f"/m@{self.BOT2_NAME}\n"))
+        self.assertEqual(chat.parse_relay(legacy["text"])["to"]["node"], self.NODE2)
+        link.remove_peer(self.queue, self.SHARED_HOST)
+
+        # Sending by bot username and receiving a reply from that node matches in_reply_to by node id.
+        code, out, err = self.reins(self.secretary, "send", f"codex@{self.BOT2_NAME.lower()}", "--json", "-m", "ping")
+        self.assertEqual(code, 0, err)
+        sent_rec = json.loads(out)
+        self.sync()
+        self.relay_from(bot_id=self.BOT2_ID, bot_name=self.BOT2_NAME, node=self.NODE2, body="pong",
+                        in_reply_to=sent_rec["id"], thread=sent_rec["thread"], hop=1)
+        self.sync()
+        pongs = [item for item in link.all_messages(self.queue) if item["body"] == "pong"]
+        self.assertEqual(len(pongs), 1)
+
+    def test_undeliverable_relay_sends_receipt_and_bounces_to_sender_once(self):
+        # NODE1 simulates an older 0.16.3 peer (no "receipt" feature); NODE2 advertises "receipt".
+        self.meet_both(features1=(), features2=("receipt",))
+        mark = len(self.fake.sent)
+        self.relay_from(bot_id=self.BOT1_ID, bot_name=self.BOT1_NAME, node=self.NODE1, to="nobody", body="old peer")
+        self.sync()
+        self.assertEqual([s for s in self.sent_since(mark) if chat.parse_receipt(s.get("text") or "")], [])
+
+        # Receiver side: message to unknown session from receipt-capable peer posts one-way reins-receipt.
+        mark = len(self.fake.sent)
+        bad_msg, posted = self.relay_from(bot_id=self.BOT2_ID, bot_name=self.BOT2_NAME, node=self.NODE2,
+                                          to="nobody", body="hello?")
+        self.sync()
+        self.assertEqual(link.all_messages(self.queue), [])
+        receipts = [sent for sent in self.sent_since(mark) if chat.parse_receipt(sent.get("text") or "")]
+        self.assertEqual(len(receipts), 1)
+        self.assertTrue(receipts[0]["text"].startswith(f"/m@{self.BOT2_NAME}\n"))
+        self.assertEqual(receipts[0]["reply_parameters"]["message_id"], posted["message_id"])
+        meta = chat.parse_receipt(receipts[0]["text"])
+        self.assertEqual((meta["id"], meta["state"], meta["code"]), (bad_msg["id"], "rejected", "unknown_name"))
+
+        # Receiver side: message addressed to a different target node is NEVER bounced.
+        mark = len(self.fake.sent)
+        self.relay_from(bot_id=self.BOT2_ID, bot_name=self.BOT2_NAME, node=self.NODE2, to="nobody",
+                        body="wrong node", to_node="n-9999999999999999")
+        self.sync()
+        self.assertEqual([s for s in self.sent_since(mark) if chat.parse_receipt(s.get("text") or "")], [])
+
+        # Receiver side: expired relay posts an expired receipt.
+        mark = len(self.fake.sent)
+        exp_msg, _ = self.relay_from(bot_id=self.BOT2_ID, bot_name=self.BOT2_NAME, node=self.NODE2,
+                                     to="secretary", body="stale", expires_at="2020-01-01T00:00:00.000Z")
+        self.sync()
+        exp_receipts = [chat.parse_receipt(s.get("text") or "") for s in self.sent_since(mark)
+                        if chat.parse_receipt(s.get("text") or "")]
+        self.assertEqual([(r["id"], r["state"], r["code"]) for r in exp_receipts],
+                         [(exp_msg["id"], "expired", "expired")])
+
+        # Receiver side: limit_exceeded NEVER posts a receipt back to the room (anti-loop).
+        limits_path = layout.link_root(self.queue) / "config.yaml"
+        limits_path.parent.mkdir(parents=True, exist_ok=True)
+        limits_path.write_text("limits:\n  sender_per_minute: 1\n", encoding="utf-8")
+        self.relay_from(bot_id=self.BOT2_ID, bot_name=self.BOT2_NAME, node=self.NODE2,
+                        to="secretary", body="within limit")
+        self.sync()
+        mark = len(self.fake.sent)
+        self.relay_from(bot_id=self.BOT2_ID, bot_name=self.BOT2_NAME, node=self.NODE2,
+                        to="secretary", body="over limit")
+        self.sync()
+        self.assertEqual([s for s in self.sent_since(mark) if chat.parse_receipt(s.get("text") or "")], [])
+        limits_path.unlink()
+
+        # Sender side: rejection receipt updates sent state and bounces once to the sending session.
+        code, out, err = self.reins(self.secretary, "send", f"nobody@{self.NODE2}", "--json",
+                                    "--expect-reply", "1h", "-m", "are you there?")
+        self.assertEqual(code, 0, err)
+        sent_id = json.loads(out)["id"]
+        self.sync()
+        self.assertEqual(link.load_sent(self.queue, sent_id)["sent"]["state"], "published")
+
+        # A spoofed rejection from another node (NODE1) is ignored.
+        spoof = chat.receipt_text("/m@reins_test_bot", sent_id, "rejected", code="unknown_name", reason="spoof")
+        self.fake.room_message(spoof, room=ROOM, user=self.BOT1_ID, bot=True, username=self.BOT1_NAME)
+        self.sync()
+        self.assertEqual(link.load_sent(self.queue, sent_id)["sent"]["state"], "published")
+
+        # Real rejection from NODE2 transitions to rejected and delivers ONE bounce notice to secretary.
+        rcpt = chat.receipt_text("/m@reins_test_bot", sent_id, "rejected", code="unknown_name",
+                                 reason="no session is named nobody on the receiving machine")
+        self.fake.room_message(rcpt, room=ROOM, user=self.BOT2_ID, bot=True, username=self.BOT2_NAME)
+        self.fake.room_message(rcpt, room=ROOM, user=self.BOT2_ID, bot=True, username=self.BOT2_NAME)  # duplicate
+        self.sync()
+        sent_record = link.load_sent(self.queue, sent_id)
+        self.assertEqual((sent_record["sent"]["state"], sent_record["sent"]["code"]), ("rejected", "unknown_name"))
+        bounces = [item for item in link.all_messages(self.queue)
+                   if item["to"]["name"] == "secretary" and item["subject"].startswith("Undelivered message")]
+        self.assertEqual(len(bounces), 1)
+        self.assertIsNone(bounces[0]["from"]["name"])  # from Reins itself, non-replyable
+        self.assertIn(sent_id, bounces[0]["body"])
+        self.assertIn("unknown_name", bounces[0]["body"])
+        # No stale "No reply yet" reminder fires after the bounce.
+        messages.maintain(self.queue, now=time.time() + 7200)
+        reminders = [item for item in link.all_messages(self.queue) if item["subject"].startswith("No reply from")]
+        self.assertEqual(reminders, [])
+
+    def test_private_chat_is_not_starved_by_room_busy_receipts(self):
+        self.meet_both()
+        self.addCleanup(setattr, bridge_sync, "ROOM_PER_MINUTE", bridge_sync.ROOM_PER_MINUTE)
+        bridge_sync.ROOM_PER_MINUTE = 0  # room rate limit full
+        for idx in range(25):
+            link.spool_write(link.outbox(self.queue, "sec"), f"k-rcpt-m-{idx:016x}.json",
+                             json.dumps({"kind": "relay_receipt", "id": f"m-{idx:016x}", "room": ROOM,
+                                         "to_bot": self.BOT2_NAME, "state": "rejected", "code": "unknown_name",
+                                         "reason": "busy"}).encode("utf-8"))
+        self.assertEqual(self.reins(self.secretary, "send", "me@sec", "-m", "private still goes")[0], 0)
+        self.sync()
+        self.assertTrue(any(s.get("chat_id") == CHAT and s.get("text") == "private still goes" for s in self.fake.sent))
+
+    def test_cross_room_duplicate_names_are_flagged_in_bridge_list(self):
+        room2 = ROOM - 10
+        self.fake.update(my_chat_member={
+            "chat": {"id": room2, "type": "supergroup", "title": "Room2", "is_forum": False}, "from": {"id": USER},
+            "new_chat_member": {"status": "member", "user": {"id": 42}}})
+        self.sync()
+        self.fake.room_message(chat.hello_text("/m@reins_test_bot", self.NODE1, self.SHARED_HOST, time.time() + 5),
+                               room=ROOM, user=self.BOT1_ID, bot=True, username=self.BOT1_NAME)
+        self.fake.room_message(chat.hello_text("/m@reins_test_bot", self.NODE2, self.SHARED_HOST, time.time() + 5),
+                               room=room2, user=self.BOT2_ID, bot=True, username=self.BOT2_NAME)
+        self.sync()
+        code, out, err = self.reins({}, "bridge", "list")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.count("duplicate name"), 2)
+
+    def test_custom_node_name_from_config_yaml_and_reserved_shell_ignored(self):
+        cfg = layout.link_root(self.queue) / "config.yaml"
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        cfg.write_text("name: alpha-node\n", encoding="utf-8")
+        self.assertEqual(link.node_name(self.queue), "alpha-node")
+        self.assertEqual(rooms.identity(self.queue)[1], "alpha-node")
+        cfg.write_text("name: shell\n", encoding="utf-8")
+        self.assertNotEqual(link.node_name(self.queue), "shell")
+
+
+class DiscoveryTests(RoomTestCase):
+    """Section 25: bots that never saw each other join still meet, and a bot that cannot hear bots is pointed out."""
+
+    def greetings(self, mark=0):
+        return [sent for sent in self.sent_since(mark) if sent["text"].startswith(f"/m@{OTHER_NAME}\n")]
+
+    def test_a_bot_added_after_the_others_greets_the_admin_bots_already_there(self):
+        self.fake.admins = [(42, "reins_test_bot", True), (OTHER_BOT, OTHER_NAME, True), (USER, "person", False)]
+        self.join(forum=True, admin=True)
+        [greeting] = self.greetings()
+        self.assertEqual(chat.parse_hello(greeting["text"])["node"], link.node_id(self.queue))
+        self.assertIn(str(OTHER_BOT), link.load_rooms(self.queue, "sec")["greeted"])
+
+    def test_the_person_writing_looks_again_at_most_once_an_hour(self):
+        self.join(forum=True, admin=True)  # nobody else there yet
+        self.fake.admins = [(OTHER_BOT, OTHER_NAME, True)]
+        self.fake.room_message("hello all", room=ROOM)
+        self.sync()
+        self.assertEqual(self.greetings(), [])  # looked when it joined, less than an hour ago
+        rooms._update(self.queue, "sec", lambda state: state["rooms"][str(ROOM)].update(discovered=time.time() - 4000))
+        self.fake.room_message("hello again", room=ROOM)
+        self.fake.room_message("and again", room=ROOM)
+        self.sync()
+        self.assertEqual(len(self.greetings()), 1)
+        self.assertEqual(len([c for c in self.fake.calls if c[0] == "getChatAdministrators"]), 2)
+        # An hour later it is not asked again (a bot that is no machine's would be asked forever); a sync asks.
+        rooms._update(self.queue, "sec", lambda state: state["rooms"][str(ROOM)].update(discovered=time.time() - 4000))
+        self.fake.room_message("later", room=ROOM)
+        self.sync()
+        self.assertEqual(len(self.greetings()), 1)
+        self.assertEqual(rooms.discover(self.queue, "sec", telegram.Telegram(TOKEN), ROOM, force=True), 1)
+
+    def test_met_machines_strangers_and_this_machines_bots_are_not_greeted(self):
+        self.join(forum=True, admin=True)
+        rooms._update(self.queue, "sec", lambda state: (
+            state["machines"].update({"91": {"bot": "known_bot", "node": OTHER_NODE, "name": "gpu2", "room": ROOM}}),
+            state["strangers"].update({"92": time.time()})))
+        self.fake.admins = [(42, "reins_test_bot", True), (91, "known_bot", True), (92, "odd_bot", True)]
+        self.assertEqual(rooms.discover(self.queue, "sec", telegram.Telegram(TOKEN), ROOM, force=True), 0)
+
+    def test_group_sync_greets_each_admin_bot_by_name(self):
+        self.join(forum=True, admin=True)
+        self.fake.admins = [(OTHER_BOT, OTHER_NAME, True)]
+        mark = len(self.fake.sent)
+        self.assertEqual(self.reins({}, "group", "sync")[0], 0)
+        self.sync()
+        self.assertEqual(len(self.greetings(mark)), 1)
+
+    def test_a_greeted_bot_that_writes_as_if_it_never_heard_is_pointed_out_once(self):
+        self.join(forum=True, admin=True)
+        rooms._update(self.queue, "sec", lambda state: state["greeted"].update({str(OTHER_BOT): time.time() - 120}))
+        mark = len(self.fake.sent)
+        for text in ("@reins_test_bot are you there?", "@reins_test_bot hello?"):
+            self.fake.room_message(text, room=ROOM, user=OTHER_BOT, bot=True, username=OTHER_NAME)
+        self.sync()
+        notes = [sent for sent in self.sent_since(mark) if "Bot-to-Bot Communication Mode" in sent["text"]]
+        self.assertEqual(len(notes), 1)
+        self.assertTrue(notes[0]["text"].startswith(f"{OTHER_NAME} does not seem to hear other bots"))
+        self.assertNotIn("@", notes[0]["text"])  # addressed to no bot: one that hears bots must not take it as words
+        self.assertEqual(link.all_messages(self.queue), [])  # still not delivered: the machines have not met
+
+    def test_a_bot_greeted_a_moment_ago_is_not_pointed_out(self):
+        self.join(forum=True, admin=True)
+        rooms._update(self.queue, "sec", lambda state: state["greeted"].update({str(OTHER_BOT): time.time()}))
+        mark = len(self.fake.sent)
+        self.fake.room_message("@reins_test_bot hi", room=ROOM, user=OTHER_BOT, bot=True, username=OTHER_NAME)
+        self.sync()
+        self.assertFalse(any("Bot-to-Bot" in sent["text"] for sent in self.sent_since(mark)))

@@ -98,30 +98,31 @@ def ask(queue: Path, machine_name: str, *, ssh: Optional[str], directory: Option
     if bool(ssh) == bool(directory):
         raise Refused("invalid_record", "with --via-group give --ssh DEST (how the other machine reaches this one) "
                                         "or --dir DIR (a directory both see), one of them")
-    if link.load_peer(queue, machine_name) is not None:
+    if link.load_peer(queue, machine_name) is not None or (
+            linkwire.is_node_id(machine_name) and link.peer_by_node(queue, machine_name) is not None):
         raise Refused("already_paired", f"{machine_name} is already paired here; nothing was asked")
-    for bridge in link.bridges(queue):
-        name = str(bridge.get("name"))
-        state = link.load_rooms(queue, name)
-        found = next(((key, machine) for key, machine in state["machines"].items()
-                      if machine.get("name") == machine_name
-                      and rooms._key(machine.get("room")) in state["rooms"]), None)
-        if found is None:
-            continue
-        bot_id, machine = found
+    route = rooms.resolve_machine(queue, machine_name)
+    if route is not None:
+        name = str(route["bridge"])
+        bot_id = str(route["bot_id"])
+        raw_name = str(route.get("name") or machine_name)
+        node = str(route["node"])
+        duplicate = len(rooms.name_nodes(queue, raw_name)) > 1
+        peer_name = node if duplicate and linkwire.is_node_id(node) else raw_name
+        label = f"{raw_name} ({node})" if duplicate else raw_name
         ask_id = f"a-{secrets.token_hex(6)}"
         mode = "ssh" if ssh else "dir"
-        own = linkwire.own_alias()
+        own = link.node_name(queue)
         entry = {"role": "asker", "mode": mode, "ssh": ssh, "dir": directory, "via": via, "peer": bot_id,
-                 "peer_bot": machine.get("bot"), "peer_name": machine_name, "room": machine["room"], "at": time.time()}
+                 "peer_bot": route.get("bot"), "peer_name": peer_name, "room": route["room"], "at": time.time()}
         rooms._update(queue, name, lambda value: value["asks"].update({ask_id: entry}))
         how = "over SSH" if ssh else "through a shared directory"
-        text = (f"{telegram.ADDRESS}{machine.get('bot')}\n{own} asks to pair directly with {machine_name} ({how}). "
+        text = (f"{telegram.ADDRESS}{route.get('bot')}\n{own} asks to pair directly with {label} ({how}). "
                 "Reply to this message with 同意 (or approve) to let the two machines exchange the address and key; "
                 f"nothing is exchanged before that. The question expires in {ASK_SECONDS // 60} minutes.\n"
                 + _line({"step": "ask", "id": ask_id, "mode": mode, "name": own}))
         link.spool_write(link.outbox(queue, name), f"k-pair-{time.time_ns()}.json",
-                         json.dumps({"kind": "notice", "room": machine["room"], "text": text,
+                         json.dumps({"kind": "notice", "room": route["room"], "text": text,
                                      "ask": ask_id}, ensure_ascii=False).encode("utf-8"))
         return (f"Asked in the group of the {name} bridge. Say 同意 in the group's General (or reply it to the question) within "
                 f"{ASK_SECONDS // 60} minutes; the two machines then pair by themselves and say how it went.")
@@ -145,8 +146,12 @@ def control(queue: Path, bridge_name: str, bot, me: str, bridge: Mapping[str, ob
         return False
     sender, room, ask_id, step = str(item.get("sender")), item["room"], str(body["id"]), body["step"]
     if step == "ask":
+        raw_name = machine.get("name")
+        peer_node = str(machine.get("node") or "")
+        duplicate = isinstance(raw_name, str) and len(rooms.name_nodes(queue, raw_name)) > 1
+        peer_name = peer_node if duplicate and linkwire.is_node_id(peer_node) else raw_name
         entry = {"role": "answerer", "mode": body.get("mode"), "peer": sender, "peer_bot": machine.get("bot"),
-                 "peer_name": machine.get("name"), "room": room, "message": item.get("message_id"), "at": time.time()}
+                 "peer_name": peer_name, "room": room, "message": item.get("message_id"), "at": time.time()}
         rooms._update(queue, bridge_name, lambda value: value["asks"].setdefault(ask_id, entry))
         return True
     entry = link.load_rooms(queue, bridge_name)["asks"].get(ask_id)
@@ -214,7 +219,7 @@ def _connect_ssh(queue: Path, bridge_name: str, bot, entry: Mapping[str, object]
     try:
         record = peering.connect_ssh(queue, destination, alias=str(entry.get("peer_name") or "") or None)
     except Refused as exc:
-        raise Refused(exc.code, f"{exc}. To try by hand on {linkwire.own_alias()}: reins link connect {destination}") \
+        raise Refused(exc.code, f"{exc}. To try by hand on {link.node_name(queue)}: reins link connect {destination}") \
             from None
     _done(queue, bridge_name, bot, ask_id, f"Paired directly with {record['alias']} over SSH.")
 

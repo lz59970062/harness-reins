@@ -1,3 +1,3 @@
 """Harness Reins: dispatch work to any agent and route the result back to the session that asked."""
 
-__version__ = "0.16.3"
+__version__ = "0.16.4"

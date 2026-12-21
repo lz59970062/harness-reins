@@ -109,7 +109,7 @@ def stand(queue: Path, directory: str, *, wake: str = "resume") -> str:
     root = base / f"join-{join}"
     (root / "requests").mkdir(parents=True)
     _write(root / "offer.json",
-           linkwire.canonical(linkwire.signed(key, linkwire.hello(node, linkwire.own_alias(), join=join))))
+           linkwire.canonical(linkwire.signed(key, linkwire.hello(node, link.node_name(queue), join=join))))
     guard = link.lock(queue)
     try:
         earlier = link.load_standing(queue)
@@ -354,7 +354,7 @@ def join(queue: Path) -> Optional[str]:
         pair = linkwire.new_pair_id()
         pair_key = linkwire.pair_key(key, pair)
         (base / pair).mkdir(exist_ok=True)
-        request = linkwire.signed(pair_key, dict(linkwire.hello(node, linkwire.own_alias(), pair=pair, join=join_id,
+        request = linkwire.signed(pair_key, dict(linkwire.hello(node, link.node_name(queue), pair=pair, join=join_id,
                                                                 rule=rule), kind="join"))
         _write(root / "requests" / f"{pair}.json", linkwire.canonical(request))  # first: a lost request is asked again
         guard = link.lock(queue)

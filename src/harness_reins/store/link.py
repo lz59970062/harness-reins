@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 from typing import Iterator, Optional
@@ -81,6 +82,26 @@ def node_id(queue: Path) -> str:
 def _host_name() -> str:
     from ..core import linkwire
     return linkwire.host_name()
+
+
+def node_name(queue: Path) -> str:
+    """This node's advertised machine name: link/config.yaml ``name``, else REINS_NODE_NAME, else host name."""
+    from ..core import linkwire
+    try:
+        config = yaml.safe_load((layout.link_root(queue) / CONFIG_FILE_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError, yaml.YAMLError):
+        config = None
+    raw = config.get("name") if isinstance(config, dict) else None
+    if not isinstance(raw, str) or not raw.strip():
+        raw = os.environ.get("REINS_NODE_NAME", "").strip()
+    if raw:
+        try:
+            return linkwire.validate_alias(raw.strip())
+        except messages.Refused:
+            candidate = linkwire.alias_from(raw)
+            if candidate != messages.SHELL_SENDER:
+                return candidate
+    return linkwire.own_alias()
 
 
 def forget_node(queue: Path) -> None:

@@ -9,6 +9,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from .. import __version__
+from .. import runtime as reins_runtime
 from ..store import install_record
 from ..harness.claude import session as claude_session
 from ..harness.pi import channel as pi_channel
@@ -303,6 +305,9 @@ def pid_is_running(pid: int) -> bool:
     return True
 
 
+STOP_WAIT = 60.0  # seconds setup waits for an older standalone daemon to finish its round and exit
+
+
 def start_standalone_daemon(args: argparse.Namespace) -> int:
     if os.name == "nt":
         raise ValueError("Use --service windows-task on Windows for an independent coordinator")
@@ -317,27 +322,76 @@ def start_standalone_daemon(args: argparse.Namespace) -> int:
     queue_root = layout.queue_dir(args)
     admission = queue_store.acquire_owner_lock(queue_root, "daemon-singleton", blocking=False)
     if admission is None:
+        runtime = tower.read_daemon_runtime() or {}
         existing_pid = read_pid(pid_path)
-        if has_running_callbacks(args):
+        if existing_pid is None and isinstance(runtime.get("pid"), int) and runtime["pid"] > 0:
+            existing_pid = runtime["pid"]
+        running_build = runtime.get("build")
+        running_version = runtime.get("version")
+        needs_replace = (
+            (isinstance(running_build, str) and running_build != reins_runtime.build_id())
+            or (isinstance(running_version, str) and running_version != __version__)
+        )
+        if has_running_callbacks(args) or tower.daemon_has_live_delivery_workers(queue_root):
+            if needs_replace:
+                print(
+                    f"reins: the running daemon is still {running_version or 'an older build'} (build "
+                    f"{running_build or 'unknown'}): it was not replaced because a callback is being delivered. "
+                    "Run `reins setup --force --enable --now` again once no callback is being delivered "
+                    "(from a plain shell, not from an agent that a callback woke).",
+                    file=sys.stderr,
+                )
+                return 0
             print(
                 "reins: deferred standalone daemon reload because callback delivery is running; "
                 "the existing daemon was left untouched.",
                 file=sys.stderr,
             )
             return 0
-        if existing_pid is not None and tower.send_standalone_reload(existing_pid, expected_queue=queue_root):
-            print(f"Reloading standalone wakeup daemon with pid {existing_pid}.")
-            print(f"reins: log file: {log_path}")
+        if needs_replace:
+            # In-place SIGHUP re-executes the old daemon's own sys.executable (e.g. an older
+            # ~/.reins/versions/<ver>/reins or venv), so an upgrade must stop the verified old
+            # daemon and launch the new canonical command instead.
+            if existing_pid is not None and tower.send_standalone_stop(existing_pid, expected_queue=queue_root):
+                deadline = time.monotonic() + STOP_WAIT
+                reacquired = None
+                while time.monotonic() < deadline:
+                    reacquired = queue_store.acquire_owner_lock(queue_root, "daemon-singleton", blocking=False)
+                    if reacquired is not None:
+                        break
+                    time.sleep(0.1)
+                if reacquired is None:
+                    print(
+                        f"reins: timed out waiting for old standalone daemon pid {existing_pid} to exit; "
+                        "stop it and rerun `reins setup --force --enable --now`.",
+                        file=sys.stderr,
+                    )
+                    return 1
+                queue_store.release_owner_lock(reacquired, remove=False)
+                print(f"Stopped old standalone wakeup daemon pid {existing_pid} ({running_version or 'unknown'} "
+                      f"build {running_build or 'unknown'}) for upgrade.")
+            else:
+                print(
+                    "reins: an existing coordinator owns this queue; its identity or safe stop "
+                    "could not be verified, so it was left untouched.",
+                    file=sys.stderr,
+                )
+                return 0
+        else:
+            if existing_pid is not None and tower.send_standalone_reload(existing_pid, expected_queue=queue_root):
+                print(f"Reloading standalone wakeup daemon with pid {existing_pid}.")
+                print(f"reins: log file: {log_path}")
+                return 0
+            print(
+                "reins: an existing coordinator owns this queue; its identity or safe reload "
+                "could not be verified, so it was left untouched.",
+                file=sys.stderr,
+            )
             return 0
-        print(
-            "reins: an existing coordinator owns this queue; its identity or safe reload "
-            "could not be verified, so it was left untouched.",
-            file=sys.stderr,
-        )
-        return 0
-    # Do not pass this setup process's lock into Popen. The daemon acquires its
-    # own singleton at startup, which also arbitrates concurrent setup calls.
-    queue_store.release_owner_lock(admission, remove=False)
+    else:
+        # Do not pass this setup process's lock into Popen. The daemon acquires its
+        # own singleton at startup, which also arbitrates concurrent setup calls.
+        queue_store.release_owner_lock(admission, remove=False)
 
     env = os.environ.copy()
     env.update(tower_environment.daemon_environment(args))

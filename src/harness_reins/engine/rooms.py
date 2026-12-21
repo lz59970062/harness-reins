@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Mapping, Optional
 
-from ..core import linkwire, results
+from ..core import linkwire, messages as rules, results
 from ..store import link
 from ..store import records as queue_store
 from . import chat, group_pairing, resources
@@ -51,9 +51,103 @@ def identity(queue: Path) -> tuple[str, str]:
     """This machine's node id and the name it gives itself in rooms."""
     guard = link.lock(queue)
     try:
-        return link.node_id(queue), linkwire.own_alias()
+        return link.node_id(queue), link.node_name(queue)
     finally:
         queue_store.release_owner_lock(guard, remove=False)
+
+
+def room_machines(queue: Path) -> list[tuple[str, str, dict]]:
+    """(bridge_name, bot_id, machine) for every machine met in an active room of a paired bridge."""
+    found: list[tuple[str, str, dict]] = []
+    for bridge in link.bridges(queue):
+        if bridge.get("chat") is None:
+            continue
+        bridge_name = str(bridge["name"])
+        state = link.load_rooms(queue, bridge_name)
+        for bot_id, machine in state["machines"].items():
+            if _key(machine.get("room")) in state["rooms"] and isinstance(machine.get("node"), str):
+                found.append((bridge_name, str(bot_id), machine))
+    return found
+
+
+def name_nodes(queue: Path, machine_name: str) -> list[dict]:
+    """Distinct nodes met in active rooms that advertise ``machine_name``."""
+    seen: dict[str, dict] = {}
+    for _, _, machine in room_machines(queue):
+        if machine.get("name") == machine_name:
+            seen.setdefault(str(machine["node"]), machine)
+    return list(seen.values())
+
+
+def _route_entry(bridge_name: str, bot_id: str, machine: Mapping[str, object]) -> dict[str, object]:
+    return {"bridge": bridge_name, "room": machine["room"], "bot": machine.get("bot"), "bot_id": bot_id,
+            "node": str(machine["node"]), "name": machine.get("name")}
+
+
+def resolve_machine(queue: Path, alias: str, *, node: Optional[str] = None) -> Optional[dict[str, object]]:
+    """Resolve one room machine route: exact ``node``, else exact node id, machine name, or bot username.
+
+    Refuses with ``ambiguous_peer`` when several distinct nodes share the same machine name (e.g. containers
+    on one host), instead of silently picking the first one.
+    """
+    entries = room_machines(queue)
+    if node is not None:
+        for bridge_name, bot_id, machine in entries:
+            if machine.get("node") == node:
+                return _route_entry(bridge_name, bot_id, machine)
+        return None
+    for bridge_name, bot_id, machine in entries:
+        if machine.get("node") == alias:
+            return _route_entry(bridge_name, bot_id, machine)
+    by_name: dict[str, dict[str, object]] = {}
+    for bridge_name, bot_id, machine in entries:
+        if machine.get("name") == alias:
+            by_name.setdefault(str(machine["node"]), _route_entry(bridge_name, bot_id, machine))
+    if len(by_name) == 1:
+        return next(iter(by_name.values()))
+    if len(by_name) > 1:
+        options = ", ".join(
+            f"{item['node']} (@{item['bot']})" if item.get("bot") else str(item["node"])
+            for item in by_name.values())
+        sample = next(iter(by_name.values()))
+        bot_sample = next((item for item in by_name.values()
+                           if isinstance(item.get("bot"), str) and item["bot"]), None)
+        bot_hint = (f" or bot name (e.g. NAME@{str(bot_sample['bot']).lower()})"
+                    if bot_sample is not None else "")
+        raise rules.Refused(
+            "ambiguous_peer",
+            f"several machines in your groups are named {alias}: {options}. "
+            f"Address one by node id (e.g. NAME@{sample['node']}){bot_hint}, "
+            "or set a unique `name:` in each node's link/config.yaml. Nothing was sent.")
+    lowered = alias.lower()
+    by_bot: dict[str, dict[str, object]] = {}
+    for bridge_name, bot_id, machine in entries:
+        if str(machine.get("bot") or "").lower() == lowered:
+            by_bot.setdefault(str(machine["node"]), _route_entry(bridge_name, bot_id, machine))
+    if len(by_bot) == 1:
+        return next(iter(by_bot.values()))
+    if len(by_bot) > 1:
+        options = ", ".join(str(item["node"]) for item in by_bot.values())
+        raise rules.Refused("ambiguous_peer", f"several nodes use bot @{alias}: {options}. "
+                                              "Address one by node id. Nothing was sent.")
+    return None
+
+
+def machine_alias(queue: Path, node: str, machine_name: object, bot_name: object = None) -> str:
+    """The local peer alias for an unpaired room machine: its name when unique, else its node id."""
+    alias = rules.validate_name(machine_name)
+    clash = link.load_peer(queue, alias) or link.load_bridge(queue, alias)
+    if clash is not None:
+        raise rules.Refused("identity_mismatch", f"a machine in the room calls itself {alias}, which is already "
+                                                 "the name of a pairing or bridge here")
+    if len(name_nodes(queue, alias)) > 1:
+        if linkwire.is_node_id(node) and link.load_peer(queue, node) is None and link.load_bridge(queue, node) is None:
+            return node
+        if isinstance(bot_name, str) and bot_name:
+            candidate = linkwire.alias_from(bot_name)
+            if link.load_peer(queue, candidate) is None and link.load_bridge(queue, candidate) is None:
+                return candidate
+    return alias
 
 
 def owner_elsewhere(queue: Path, name: str, room: object) -> Optional[str]:
@@ -186,6 +280,8 @@ def handle(queue: Path, name: str, bot, me: str, bridge: Mapping[str, object], i
         _update(queue, name, accept)
         if other is not None:
             announce_bots(queue, room)  # tell the other machines this bot is this machine's, not a new machine
+        else:
+            discover(queue, name, bot, room)  # the bots already there never see this one join
         return
     if accepted is None:
         if kind == chat.MESSAGE:
@@ -264,6 +360,7 @@ def handle(queue: Path, name: str, bot, me: str, bridge: Mapping[str, object], i
     if item.get("sender_bot"):
         _from_bot(queue, name, bot, me, bridge, record, accepted, item)
     elif person:
+        discover(queue, name, bot, room)  # at most once an hour: bots that never spoke are greeted too
         if resources.approve(queue, name, accepted, item) or group_pairing.answer(queue, name, bot, me, bridge, item):
             return
         if responder(queue, name, room, item.get("topic")) != name:
@@ -324,7 +421,10 @@ def _where_note(queue: Path, accepted: Mapping[str, object], binding: Mapping[st
     if topic is not None:
         parts.append(f"#{binding.get('title') or item.get('topic_title') or topic} (topic {topic})")
     if machine is not None:
-        parts.append(f"@{machine.get('bot')} ({machine.get('name')}) wrote; reins reply answers it in the group")
+        label = str(machine.get("name") or "")
+        if label and len(name_nodes(queue, label)) > 1 and machine.get("node"):
+            label = f"{label}, {machine.get('node')}"
+        parts.append(f"@{machine.get('bot')} ({label}) wrote; reins reply answers it in the group")
     paths = resources.pointers(queue, item.get("room"), topic)
     return " · ".join(parts) + (". " if parts and paths else "") + paths
 
@@ -377,11 +477,22 @@ def post(queue: Path, name: str, bot, room: object, text: str, reply_to: object 
         _alert(queue, name, f"post-{room}", f"the {name} bot cannot write in the group {room}: {exc}")
 
 
+ROOM_FEATURES = ("receipt",)
+
+
 def hello(queue: Path, bot, room: object, address: str, accepted: Mapping[str, object]) -> str:
     """This machine's greeting for ``address`` (a bot, or everyone): who it is and the resources it holds."""
     node, own = identity(queue)
     return chat.hello_text(address, node, own, float(accepted["since"]), resources.held(queue, room),
-                           [str(extra["bot"]) for extra in extra_bots(queue, room) if extra.get("bot")])
+                           [str(extra["bot"]) for extra in extra_bots(queue, room) if extra.get("bot")],
+                           list(ROOM_FEATURES))
+
+
+def supports_feature(queue: Path, bridge_name: str, node: str, feature: str) -> bool:
+    """Whether ``node`` advertised ``feature`` in its greeting in ``bridge_name``'s rooms."""
+    state = link.load_rooms(queue, bridge_name)
+    return any(machine.get("node") == node and feature in (machine.get("features") or [])
+               for machine in state["machines"].values())
 
 
 def greet(queue: Path, name: str, bot, room: object, bot_name: str, accepted: Mapping[str, object],
@@ -401,6 +512,68 @@ def _heal(queue: Path, name: str, bot, record: dict, accepted: Mapping[str, obje
         return
     _update(queue, name, lambda state: state["greeted"].update({sender: time.time()}))
     greet(queue, name, bot, item["room"], str(item["sender_name"]), accepted)
+
+
+def discover(queue: Path, name: str, bot, room: object, *, force: bool = False) -> int:
+    """Greet the room's bots this machine has not met, found among its administrators (section 25); how many.
+
+    A bot never sees the bots added before it join, and _heal greets only a bot that speaks: without this, two
+    machines whose bots never saw each other join would each wait for the other forever. At most once an hour
+    per room, and each bot is greeted once, unless ``force`` (`reins group sync`); best effort, never an error."""
+    admins = getattr(bot, "admins", None)
+    record = link.load_rooms(queue, name)
+    entry = record["rooms"].get(_key(room))
+    if admins is None or entry is None or is_extra(entry):
+        return 0
+    now = time.time()
+    last = entry.get("discovered")
+    if not force and isinstance(last, (int, float)) and now - last < GREET_EVERY:
+        return 0
+    _update(queue, name, lambda state: state["rooms"].get(_key(room), {}).update(discovered=now))
+    own = own_bots(queue)
+    count = 0
+    try:
+        for member in admins(room):
+            sender, username = str(member.get("id")), member.get("name")
+            if not member.get("bot") or not username or sender in own or sender in record["strangers"] \
+                    or machine_of(record, {"sender": sender, "sender_name": username, "room": room}) is not None:
+                continue
+            if not force and sender in record["greeted"]:
+                continue  # greeted once already: a bot that is no machine's (a moderation bot) is not asked hourly
+            _update(queue, name, lambda state, sender=sender: state["greeted"].update({sender: now}))
+            greet(queue, name, bot, room, str(username), entry)
+            count += 1
+    except chat.ChatError:
+        pass  # a room where it may not list the administrators, or Telegram unreachable: the next try is in an hour
+    return count
+
+
+UNHEARD_AFTER = 60.0  # a greeted bot that writes to this one this much later never got the greeting
+UNHEARD_EVERY = 86400.0  # how often the room is told about one such bot
+
+
+def _unheard(queue: Path, name: str, bot, me: str, accepted: Mapping[str, object], item: Mapping[str, object],
+             greeted: object) -> None:
+    """A bot this one greeted writes to it as if it never heard the greeting: it most likely cannot see what
+    other bots write. Tell the person in the room, once a day; no bot reads it."""
+    sender, room = str(item.get("sender")), item["room"]
+    now = time.time()
+    if not isinstance(greeted, (int, float)) or now - greeted < UNHEARD_AFTER:
+        return
+    told = (accepted.get("unheard") or {}).get(sender)
+    if isinstance(told, (int, float)) and now - told < UNHEARD_EVERY:
+        return
+    _update(queue, name, lambda state: state["rooms"].get(_key(room), {}).setdefault("unheard", {}).update(
+        {sender: now}))
+    other, own = item.get("sender_name"), (link.load_bridge(queue, name) or {}).get("bot") or me
+    _alert(queue, name, f"unheard-{sender}", f"@{other} writes to the {name} bot but never answered its greeting: it "
+                                              "probably cannot see bots' messages (Bot-to-Bot Communication Mode)")
+    # No @ before either bot: a bot that does hear bots must not take this for words addressed to it.
+    post(queue, name, bot, room,
+         f"{other} does not seem to hear other bots: it wrote to {own} but never answered its greeting, so the "
+         f"two machines cannot meet. In BotFather open {other} > Bot Settings and turn on Bot-to-Bot "
+         f"Communication Mode (every bot in this group needs it), then run `reins group sync` on either machine. "
+         "If it is already on, look at that machine's `reins bridge list` and alerts.")
 
 
 def _announced(queue: Path, name: str, record: dict, item: Mapping[str, object]) -> None:
@@ -458,7 +631,8 @@ def _from_bot(queue: Path, name: str, bot, me: str, bridge: Mapping[str, object]
             state["machines"][sender] = {"bot": item.get("sender_name"), "node": hello_record["node"],
                                          "name": linkwire.alias_from(str(hello_record["name"])),
                                          "since": hello_record["since"], "room": room, "at": time.time(),
-                                         "bots": hello_record["bots"]}
+                                         "bots": hello_record["bots"],
+                                         **({"features": hello_record["features"]} if hello_record.get("features") else {})}
             state["greeted"].pop(sender, None)
         _update(queue, name, meet)
         if str(item.get("reply_to_sender")) != me:  # answer a greeting once; an answer is not answered again
@@ -469,12 +643,21 @@ def _from_bot(queue: Path, name: str, bot, me: str, bridge: Mapping[str, object]
     machine = record["machines"].get(sender)
     if machine is not None and group_pairing.control(queue, name, bot, me, bridge, machine, item):
         return
+    receipt = chat.parse_receipt(text)
+    if receipt is not None:
+        if machine is not None and machine.get("room") == room:
+            entry = {"kind": "relay_receipt", "bot": me, "update_id": item["update"], "room": room,
+                     "node": machine["node"], "machine": machine["name"], "receipt": receipt}
+            link.spool_write(link.inbound(queue, name), f"u-{item['update']}.json",
+                             json.dumps(entry, ensure_ascii=False).encode("utf-8"))
+        return
     message = chat.parse_relay(text)
     if message is None and machine is not None:
         message = _relay_file(queue, name, bot, me, item)
     if machine is None and machine_of(record, item) is None:
         _alert(queue, name, f"bot-{sender}", f"a bot this machine has not met in the room (@{item.get('sender_name')}) "
                                              "wrote to it; it was not delivered. It is greeted, so the next one is")
+        _unheard(queue, name, bot, me, accepted, item, record["greeted"].get(sender))
         return
     if machine is None:
         if message is not None:
@@ -547,7 +730,7 @@ def _as_extra(queue: Path, name: str, bot, me: str, bridge: Mapping[str, object]
         return
     text = str(item.get("text") or "")
     if not item.get("sender_bot") or not item.get("addressed") or chat.parse_hello(text) is not None \
-            or chat.parse_relay(text) is not None:
+            or chat.parse_relay(text) is not None or chat.parse_receipt(text) is not None:
         return
     machine = machine_of(record, item)
     if machine is None or _addressed_to(item, link.load_bridge(queue, main) or {}):

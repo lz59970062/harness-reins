@@ -278,12 +278,13 @@ Add the bots to one Telegram group and every machine and session is in one place
 
 What you do:
 
-1. In BotFather, turn on Bot-to-Bot Communication Mode for each bot.
+1. In BotFather, turn on Bot-to-Bot Communication Mode for each bot (/mybots → the bot → Bot Settings). Every bot
+   needs it: one without it never sees what other bots write, and its machine cannot meet the others.
 2. Add the bots to the same group yourself. For topics, turn on Topics in the group settings first, then make the
    bots admins. Tick only "Manage Topics" and turn off everything else, above all "Add Members" and "Add Admins":
    then a leaked bot token cannot slip a fake bot into the group.
 
-A bot uses only groups you added it to, and in them listens only to you and to bots it has greeted (greetings happen by themselves when a bot joins, a missed one is made up the next time the other bot speaks, and a bot someone else added is ignored). Group messages carry no pairing key, so anyone who can add a bot to the group could pass for one of your machines: keep only yourself and your bots there, and let only admins add members. A machine may add more of its bots: the first one it joined with stays the machine's (General, greetings, pairing), and each extra bot speaks for its own session. `reins bridge list` shows each group, its extra bots, the machines met there and who has which topic.
+A bot uses only groups you added it to, and in them listens only to you and to bots it has greeted (greetings happen by themselves when a bot joins, including to the admin bots already there; bots not met yet are looked for again when you write in the group, at most once an hour, or at once with `reins group sync`; a bot someone else added is ignored). If a bot never answers a greeting but writes to this machine's bot, this machine's bot asks you in the group to turn on its Bot-to-Bot Communication Mode. Group messages carry no pairing key, so anyone who can add a bot to the group could pass for one of your machines: keep only yourself and your bots there, and let only admins add members. A machine may add more of its bots: the first one it joined with stays the machine's (General, greetings, pairing), and each extra bot speaks for its own session. `reins bridge list` shows each group, its extra bots, the machines met there and who has which topic. When several machines (containers on one host, say) report the same name, a message to that name is refused with the list: address one as `NAME@n-<node id>` or `NAME@<its bot>`, or give each node its own `name: NEW` in `~/.reins/link/config.yaml`.
 
 If your Telegram account were stolen, the thief could write to your agents as you; what an agent may do is still decided by its own session's permissions.
 

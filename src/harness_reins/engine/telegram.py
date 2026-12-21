@@ -209,6 +209,17 @@ class Telegram:
     def address(self, bot: str) -> str:
         return f"{ADDRESS}{bot}"
 
+    def admins(self, chat: int) -> list[dict[str, object]]:
+        """The group's administrators: {id, name (username), bot}. Bots made admin are how a bot finds the
+        other bots in a group, since it never sees the ones added before it join."""
+        members = self.call("getChatAdministrators", {"chat_id": chat})
+        found = []
+        for member in members if isinstance(members, list) else []:
+            user = member.get("user") if isinstance(member, dict) else None
+            if isinstance(user, dict):
+                found.append({"id": user.get("id"), "name": user.get("username"), "bot": bool(user.get("is_bot"))})
+        return found
+
     def create_topic(self, chat: int, title: str) -> int:
         """Make a forum topic; its message_thread_id."""
         topic = self.call("createForumTopic", {"chat_id": chat, "name": title[:128]})

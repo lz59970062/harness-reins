@@ -63,13 +63,17 @@ class StandaloneDaemonIdentityTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def seed_runtime(self, *, identity=IDENTITY, queue=None):
+    def seed_runtime(self, *, identity=IDENTITY, queue=None, version=None, build=None):
         pid = 81234
         (self.state / "daemon.pid").write_text(str(pid))
         record = {"pid": pid, "reload_protocol": tower.RELOAD_PROTOCOL_VERSION,
                   "queue_dir": str(queue or self.queue)}
         if identity is not None:
             record["process_identity"] = dict(identity)
+        if version is not None:
+            record["version"] = version
+        if build is not None:
+            record["build"] = build
         self.runtime.write_text(json.dumps(record))
         return pid
 
@@ -128,6 +132,51 @@ class StandaloneDaemonIdentityTests(unittest.TestCase):
         self.hold_coordinator_lock()
         popen, reload, _ = self.start_with_spies(callbacks=True)
         reload.assert_not_called()
+        popen.assert_not_called()
+
+    def test_different_build_asks_the_verified_daemon_to_stop_and_starts_the_new_one(self):
+        pid = self.seed_runtime(version="0.16.2", build="oldbuild0000")
+        lock = queue_store.acquire_owner_lock(self.queue, "daemon-singleton", blocking=True)
+        self.assertIsNotNone(lock)
+        released = False
+        requests = []
+        write_request = queue_store.write_request
+
+        def stop_on_request(path, payload):
+            nonlocal released
+            write_request(path, payload)
+            requests.append((Path(path).name, dict(payload)))
+            queue_store.release_owner_lock(lock, remove=False)  # the old daemon drains and exits
+            released = True
+
+        process = mock.Mock(pid=91234)
+        process.poll.return_value = None
+        try:
+            with mock.patch.object(tower, "daemon_process_identity", return_value=IDENTITY), mock.patch.object(
+                services, "has_running_callbacks", return_value=False
+            ), mock.patch.object(tower_environment, "daemon_environment", return_value={}), mock.patch.object(
+                tower, "daemon_command", return_value=[sys.executable, "-c", "pass"]
+            ), mock.patch.object(cli.subprocess, "Popen", return_value=process) as popen, mock.patch.object(
+                cli.linux_platform, "signal_if_identity_matches"
+            ) as sig_mock, mock.patch.object(tower.queue_store, "write_request", side_effect=stop_on_request
+            ), mock.patch.object(cli.time, "sleep"), contextlib.redirect_stdout(
+                io.StringIO()
+            ), contextlib.redirect_stderr(io.StringIO()):
+                status = services.start_standalone_daemon(self.args)
+        finally:
+            if not released:
+                queue_store.release_owner_lock(lock, remove=False)
+        self.assertEqual(status, 0)
+        sig_mock.assert_not_called()  # never killed mid-round: it stops through its own loop
+        self.assertEqual(requests, [("daemon-stop.json", {"pid": pid, "process_identity": IDENTITY})])
+        popen.assert_called_once()
+        self.assertEqual(int((self.state / "daemon.pid").read_text()), process.pid)
+
+    def test_different_build_defers_replacement_while_callbacks_are_running(self):
+        self.seed_runtime(version="0.16.2", build="oldbuild0000")
+        self.hold_coordinator_lock()
+        popen, sig_mock, _ = self.start_with_spies(callbacks=True)
+        sig_mock.assert_not_called()
         popen.assert_not_called()
 
     def test_fresh_launch_is_detached_and_records_only_new_pid(self):

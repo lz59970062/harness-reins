@@ -121,11 +121,16 @@ def list_bridges(args: argparse.Namespace) -> int:
             print(f"    group {room.get('title') or room.get('id')}{' (topics)' if room.get('forum') else ''}")
             for extra in rooms.extra_bots(queue, room.get("id")):
                 print(f"      extra bot @{extra.get('bot')} -> {extra.get('session')}")
-            for machine in row["machines"].values():
-                if machine.get("room") == room.get("id"):
-                    print(f"      machine {machine.get('name')} through @{machine.get('bot')}")
-            if not any(machine.get("room") == room.get("id") for machine in row["machines"].values()):
-                print("      no other machine met here yet (each greets a bot it has not met when that bot speaks)")
+            room_machines = [machine for machine in row["machines"].values() if machine.get("room") == room.get("id")]
+            for machine in room_machines:
+                node = machine.get("node")
+                mname = machine.get("name")
+                dup = (" [duplicate name; address by node id or bot]"
+                       if isinstance(mname, str) and len(rooms.name_nodes(queue, mname)) > 1 else "")
+                print(f"      machine {mname} ({node}) through @{machine.get('bot')}{dup}")
+            if not room_machines:
+                print("      no other machine met here yet: bots greet each other when one joins, when you write in the "
+                      "group, or on `reins group sync`; every bot needs Bot-to-Bot Communication Mode")
             for topic in row["topics"].values():
                 if topic.get("room") == room.get("id"):
                     elsewhere = row["machines"].get(str(topic.get("elsewhere"))) or {}

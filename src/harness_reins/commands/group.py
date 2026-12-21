@@ -132,7 +132,7 @@ def put(args: argparse.Namespace) -> int:
             staged = Path(scratch) / "resource.md"
             staged.write_bytes(data)
             resources.queue_post(queue, bridge_name, room["id"], name, staged,
-                                 by=f"{sender or 'shell'}@{linkwire.own_alias()}")
+                                 by=f"{sender or 'shell'}@{link.node_name(queue)}")
     except (Refused, OSError) as error:
         if isinstance(error, OSError):
             error = Refused("invalid_record", str(error))
@@ -150,10 +150,13 @@ def sync(args: argparse.Namespace) -> int:
     queue = _queue(args)
     count = 0
     for bridge_name, room in _rooms(queue, args.bridge):
-        own = linkwire.own_alias()
+        own = link.node_name(queue)
         text = rooms.hello(queue, None, room["id"], f"{chat.BROADCAST}hello from {own}", room)
         link.spool_write(link.outbox(queue, bridge_name), f"k-hello-{time.time_ns()}.json",
                          json.dumps({"kind": "notice", "room": room["id"], "text": text}).encode("utf-8"))
+        # Bots that cannot read unaddressed bot messages miss the line above: greet each admin bot by name too.
+        link.spool_write(link.outbox(queue, bridge_name), f"k-hello-{time.time_ns()}-each.json",
+                         json.dumps({"kind": "discover", "room": room["id"]}).encode("utf-8"))
         count += 1
     print(f"Greeting {count} group(s); each machine there answers, and the one that answers General sends again "
           "any resources this machine lacks." if count else "No group reaches this machine yet.")

@@ -74,6 +74,7 @@ def event(kind: str, update: int, **fields: object) -> dict[str, object]:
 # a machine reads. Only the leading address differs between platforms.
 
 RELAY_TAG = "reins-relay "
+RECEIPT_TAG = "reins-receipt "
 HELLO_TAG = "reins-hello "
 
 
@@ -103,16 +104,45 @@ def parse_relay(text: str) -> Optional[dict[str, object]]:
     return dict(meta, subject=lines[3][len("Subject: "):], body=lines[4][1:])
 
 
+def receipt_text(address: str, message_id: str, state: str, *, code: Optional[str] = None,
+                 reason: Optional[str] = None, recipient: Optional[str] = None) -> str:
+    """A one-way rejection receipt posted in a room for a relayed message that could not be delivered."""
+    meta: dict[str, object] = {"id": message_id, "state": state}
+    if code:
+        meta["code"] = code
+    if reason:
+        meta["reason"] = reason
+    who = f" to {recipient}" if recipient else ""
+    why = f": {reason}" if reason else ""
+    return (f"{address}\nCould not deliver {message_id}{who}{why}.\n\n"
+            f"{RECEIPT_TAG}{json.dumps(meta, ensure_ascii=False, separators=(',', ':'), sort_keys=True)}")
+
+
+def parse_receipt(text: str) -> Optional[dict[str, object]]:
+    """The receipt metadata carried by a room rejection notice, or None when it is not one."""
+    _, sep, tail = text.rpartition("\n\n" + RECEIPT_TAG)
+    if not sep or "\n" in tail:
+        return None
+    try:
+        meta = json.loads(tail)
+    except ValueError:
+        return None
+    return meta if isinstance(meta, dict) else None
+
+
 def hello_text(address: str, node: str, name: str, since: float,
-               resources: Optional[dict[str, int]] = None, bots: Optional[list[str]] = None) -> str:
+               resources: Optional[dict[str, int]] = None, bots: Optional[list[str]] = None,
+               features: Optional[list[str]] = None) -> str:
     """A machine telling another bot in the room who it is. ``since``: when it accepted the room;
     ``resources``: the room's resources it holds, name -> version (section 20); ``bots``: its extra bots in the
-    room, by username, whose sessions speak through them (section 23)."""
+    room, by username, whose sessions speak through them (section 23); ``features``: optional room capabilities."""
     body: dict[str, object] = {"node": node, "name": name, "since": since}
     if resources:
         body["resources"] = resources
     if bots:
         body["bots"] = sorted(bots)
+    if features:
+        body["features"] = sorted(set(features))
     return f"{address}\n{HELLO_TAG}" + json.dumps(body, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
@@ -134,10 +164,14 @@ def parse_hello(text: str) -> Optional[dict[str, object]]:
     bots = hello.get("bots")
     hello["bots"] = [str(bot).lower() for bot in bots if isinstance(bot, str) and bot][:BOTS_KEPT] \
         if isinstance(bots, list) else []
+    features = hello.get("features")
+    hello["features"] = [str(item) for item in features if isinstance(item, str) and item][:FEATURES_KEPT] \
+        if isinstance(features, list) else []
     return hello
 
 
 BOTS_KEPT = 20  # extra bots one machine may name in a room
+FEATURES_KEPT = 16  # room capability flags one machine may advertise
 
 
 def addressed_to_all(text: str) -> bool:

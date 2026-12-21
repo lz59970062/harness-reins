@@ -22,7 +22,7 @@ from ..system import shell
 
 SHELL_HOOK_BEGIN = "# >>> harness-reins pending status >>>"
 SHELL_HOOK_END = "# <<< harness-reins pending status <<<"
-SKILL_TARGETS = ("codex", "claude", "pi", "dsh", "agy", "both", "all")
+SKILL_TARGETS = ("codex", "claude", "pi", "dsh", "agy", "default", "both", "all")
 CLAUDE_HOOK_COMMAND = claude_session.HOOK_COMMAND
 # Stop alone left a window deaf after a turn that ends without one (Esc, an API error): measured on 2.1.337,
 # UserPromptSubmit also runs for a turn the hook itself woke, and a hook outlives the turn that started it.
@@ -97,7 +97,7 @@ def install_skill(args: argparse.Namespace) -> int:
             force=args.force,
             keep_existing=bool(getattr(args, "keep_existing", False)),
         )
-    target_name = getattr(args, "target", None) or "both"
+    target_name = getattr(args, "target", None) or "default"
     keep = bool(getattr(args, "keep_existing", False))
     status = 0
     busy = False
@@ -113,10 +113,10 @@ def install_skill(args: argparse.Namespace) -> int:
                 print(f"reins: error: could not install the skill at {target}: {exc}", file=sys.stderr)
                 return 1
 
-    if target_name in ("codex", "both", "all"):
+    if target_name in ("codex", "default", "both", "all"):
         status |= install_one(layout.codex_home() / "skills" / "harness-reins", include_codex_plugin=True, force=args.force,
                               keep_existing=keep, focused="codex")
-    if target_name in ("claude", "both", "all"):
+    if target_name in ("claude", "default", "both", "all"):
         status |= install_one(layout.claude_home() / "skills" / "harness-reins", include_codex_plugin=False, force=args.force,
                               keep_existing=keep, focused="claude")
         if getattr(args, "claude_hook", None):  # Only setup passes one; install-skill leaves settings alone.
@@ -139,13 +139,13 @@ def install_skill(args: argparse.Namespace) -> int:
     if target_name in ("dsh", "all"):
         status |= install_one(layout.dsh_home() / "skills" / "harness-reins", include_codex_plugin=False,
                               force=args.force, keep_existing=keep, focused="dsh")
-    if target_name in ("agy", "all"):
+    if target_name in ("agy", "default", "all"):
         status |= install_one(layout.agy_config_home() / "skills" / "harness-reins", include_codex_plugin=False,
                               force=args.force, keep_existing=keep, focused="agy")
-    if target_name == "both" and getattr(args, "refresh_installed", False) and args.force and not keep:
-        # Setup installs for Pi, DSH and Antigravity only when asked, but must not leave a copy from an earlier
+    if target_name in ("default", "both") and getattr(args, "refresh_installed", False) and args.force and not keep:
+        # Setup installs for Pi and DSH only when asked, but must not leave a copy from an earlier
         # version behind.
-        for agent, home in (("pi", pi_channel.profile_dir()), ("dsh", layout.dsh_home()), ("agy", layout.agy_config_home())):
+        for agent, home in (("pi", pi_channel.profile_dir()), ("dsh", layout.dsh_home())):
             target = home / "skills" / "harness-reins"
             if (target / "SKILL.md").is_file():
                 status |= install_one(target, include_codex_plugin=False, force=True, focused=agent)

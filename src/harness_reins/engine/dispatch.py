@@ -385,8 +385,8 @@ def build_acknowledgement_text(command: str, agent: str = "codex", callback_mode
         )
     elif agent == "agy":
         delivery_note = (
-            "This callback reaches the Antigravity conversation through its `reins wait` while a window has it "
-            "open, and otherwise through a headless `agy --resume` that adds the callback queue as a workspace."
+            "This callback is delivered directly to the Antigravity conversation through the shared "
+            "`agy server` (`agy --server`), which adds the callback queue as a workspace."
         )
     else:
         delivery_note = (
@@ -621,12 +621,14 @@ def submit_managed_run(args: argparse.Namespace) -> int:
                 print(f"reins: start it now: the callback is held for this session's waiter for {grace:g}s, "
                       "then resumed headless if the window has closed", file=sys.stderr)
     if task["agent"] == "agy" and target.get("kind") == "session":
-        wait = reins_runtime.control_command("wait", "--queue-dir", str(root), "--task", task_id)
-        print(f"reins: Antigravity live callback: run as a background command (do not wait for it): {wait}",
-              file=sys.stderr)
-        print("reins: start it now and end your turn: Antigravity wakes you when it exits. Reins never resumes "
-              "this conversation while a window has it open; once none does, it resumes it headless",
-              file=sys.stderr)
+        from ..harness.agy import server as agy_server
+        if agy_server.standalone_window_open(str(target.get("session")), os.environ):
+            print("reins: warning: this Antigravity window is running standalone (--no-server); callbacks wait "
+                  "until it closes or reconnects via `agy --server` (enable Shared Server: auto-start in /config, "
+                  "or open via `reins tui`)", file=sys.stderr)
+        else:
+            print("reins: Antigravity callback: arrives directly through the shared agy server; end your turn",
+                  file=sys.stderr)
     if task["agent"] == "dsh" and target.get("kind") == "session":
         wait = reins_runtime.control_command("wait", "--queue-dir", str(root), "--task", task_id)
         print(f"reins: DeepSeek Harness live callback: run as a background job (run_in_background: true): {wait}",

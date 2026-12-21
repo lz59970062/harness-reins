@@ -82,16 +82,36 @@ def settings_path(environment: Mapping[str, str]) -> Path:
     return app_data_dir(environment) / "settings.json"
 
 
-def resume_settings(reins_commands: list[str], environment: Mapping[str, str]) -> str:
-    """The ``--settings`` of a headless resume: the user's own permissions, plus rules for the Reins commands.
+def resume_settings(reins_commands: list[str], environment: Mapping[str, str]) -> Optional[str]:
+    """The ``--settings`` of a headless/server turn: the user's own permissions, plus rules for the Reins commands.
 
     Session settings replace keys, so the user's ``permissions`` (deny rules too) are copied in first.
+    If ``settings.json`` exists but cannot be read or parsed as a JSON object, return None rather than
+    passing an empty ``permissions`` object that would wipe the user's deny rules.
     """
+    import sys
+
     permissions: dict[str, object] = {}
+    path = settings_path(environment)
     try:
-        current = json.loads(settings_path(environment).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         current = None
+    except OSError as exc:
+        print(f"reins: warning: could not read {path} ({exc}); omitting --settings to preserve user permissions",
+              file=sys.stderr, flush=True)
+        return None
+    else:
+        try:
+            current = json.loads(raw)
+        except ValueError as exc:
+            print(f"reins: warning: could not parse {path} ({exc}); omitting --settings to preserve user permissions",
+                  file=sys.stderr, flush=True)
+            return None
+        if not isinstance(current, dict):
+            print(f"reins: warning: {path} is not a JSON object; omitting --settings to preserve user permissions",
+                  file=sys.stderr, flush=True)
+            return None
     if isinstance(current, dict) and isinstance(current.get("permissions"), dict):
         permissions = dict(current["permissions"])
     allow = [rule for rule in permissions.get("allow") or () if isinstance(rule, str)]

@@ -20,9 +20,9 @@ ARRIVAL_ADVICE = {
               "while `reins wait` runs in the background. Without any of them a message waits for the window and "
               "never forks it; once the window closes, it resumes the session headless.",
     "codex": "Messages reach this thread through the Codex queue, and wait there while it is closed.",
-    "agy": "Messages reach this open conversation while `reins wait` runs as a background command; start it now "
-           "and again after each one. Until then they wait for the window and never race it; once no window has "
-           "the conversation open, a message resumes it headless.",
+    "agy": "Messages reach this Antigravity conversation directly through the shared agy server "
+           "(`agy --server` or `reins tui`). If this window was started standalone (--no-server), enable "
+           "`Shared Server: auto-start` in `/config` or reopen it with `agy --server`.",
     "dsh": "Messages reach this session while `reins wait` runs as a background job. "
            "Start it now and again after each one; until then they wait in `reins inbox`.",
     "pi": "Messages reach this session through the Reins Pi extension. While it is closed they wait for it to reopen, "
@@ -252,28 +252,17 @@ def _warn_asking(queue: Path, sent: Iterable[Mapping[str, object]]) -> None:
 
 
 def _warn_unattended(queue: Path, sent: Iterable[Mapping[str, object]]) -> None:
-    """Say when an agy session here has its window open but nothing in it listening, so the message just waits.
-
-    An agy turn that ends on an error (a used-up quota, say) can leave its window without its background
-    `reins wait`, and the daemon never resumes a session beside its open window.
-    """
-    from ..engine import delivery
-
+    """Say when an agy session here is open in a standalone (--no-server) window, so the message waits."""
     for name in dict.fromkeys(str(item["to"]["name"]) for item in sent
                               if not isinstance(item.get("sent"), dict) and isinstance(item.get("to"), dict)):
         record = link.load_session(queue, name)
-        # Only agy: a Claude Code window's Reins hook is not counted as listening during a turn, yet delivers at
-        # its end, so the same reading would be wrong there.
         if not record or record.get("harness") != "agy":
             continue
         if messages.arrival(record) != "window":
             continue
-        # A headless run holds agy's presence lock too; the message follows once it ends, so that is no window.
-        if not delivery.target_lock_is_held({"agent": "agy",
-                                             "target": {"kind": "session", "session": str(record.get("session"))}}):
-            print(f"Note: {name} has its window open, but no `reins wait` is running in it, so this message waits "
-                  "until one starts there or the window closes. If the answer matters, tell your user.",
-                  file=sys.stderr)
+        print(f"Note: {name} is open in a standalone Antigravity window (--no-server), so this message waits "
+              "until that window closes or reconnects via `agy --server` / `reins tui`. If the answer matters, "
+              "tell your user.", file=sys.stderr)
 
 
 def _warn_unreachable(queue: Path, sent: Iterable[Mapping[str, object]]) -> None:

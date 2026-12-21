@@ -75,9 +75,24 @@ def inspect_route(request: dict[str, object], *, timeout: float = 2) -> dict[str
         from ..harness.pi import channel as pi_channel
         return dict(report, **pi_channel.inspect_route(request))
     if dispatch.request_agent(request) == "agy":
-        return dict(report, transport="live_wait_or_cli_resume", reason="live_session_delivery",
-                    action="Run `reins wait --task <id>` as a background command from the bound Antigravity "
-                           "conversation; once no window has it open, the daemon resumes it headless.")
+        from ..harness.agy import server as agy_server
+        target = request.get("target")
+        session_id = target.get("session") if isinstance(target, dict) and target.get("kind") == "session" else None
+        if isinstance(session_id, str) and agy_server.conversation_hosted_by_server(session_id, os.environ):
+            return dict(report, status="owner_reachable", transport="agy_server", reason="shared_server_hosted",
+                        action="Callbacks arrive directly through the shared agy server.")
+        if isinstance(session_id, str) and agy_server.standalone_window_open(session_id, os.environ):
+            return dict(report, status="unverified", transport="agy_server", reason="standalone_window_open",
+                        action="Reopen this conversation via `agy --server` (or enable Shared Server: auto-start "
+                               "in /config) so callbacks arrive live.")
+        if not agy_server.supported_platform():
+            return dict(report, status="blocked", transport="agy_server", reason="agy_platform_unsupported",
+                        action="Antigravity callbacks through the shared agy server are not supported on Windows yet.")
+        if agy_server.supports_server(os.environ):
+            return dict(report, status="available", transport="agy_server", reason="shared_server_available",
+                        action="Callbacks are delivered through the shared agy server.")
+        return dict(report, status="blocked", transport="agy_server", reason="agy_server_unavailable",
+                    action="Upgrade Antigravity CLI to >= 1.6 (`agy update`) so `agy server` is available.")
     if dispatch.request_agent(request) == "dsh":
         return dict(report, transport="live_wait", reason="live_session_delivery",
                     action="Run `reins wait --task <id>` as a background job from the bound DSH session; "

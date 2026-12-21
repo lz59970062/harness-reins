@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Callable
 from ..core import capabilities, records, targets
 from .. import __version__
-from ..harness.agy import adapter as agy_adapter
+from ..harness.agy import server as agy_server
 from ..harness.agy import session as agy_session
 from ..harness.claude import session as claude_session
 from ..harness.claude import stream as claude_stream
@@ -54,11 +54,6 @@ DEFAULT_MAX_RESUMES = 8
 PUBLISHED_ACK_TIMEOUT = 3600.0
 # Codex refuses a second writer for a thread whose original process still runs.
 CODEX_ACTIVE_WRITER = "already has an active writer"
-# `agy -p` exits only once its background commands end, and an agent can leave one that never does (a polling
-# loop, a timer). The worker holds the session's target lock until agy exits, so such a resume kept the session
-# locked for good: its window could not be opened and nothing else reached it. After the ACK (or a cancel) the
-# resume gets this long to finish, then it is ended.
-AGY_AFTER_ACK_SECONDS = 300.0
 
 
 @dataclass
@@ -113,15 +108,15 @@ def is_live_delivery(request: Mapping[str, object]) -> bool:
     return getattr(get_agent(agent), "callback_delivery", "resume") == "live"
 
 
+def _agy_reins_commands() -> list[str]:
+    # Each way a prompt may name Reins: the canonical launcher, the one on PATH that prompts print, plain.
+    names = [install_record.launcher(), shutil.which("reins"), "reins"]
+    return [name for index, name in enumerate(names) if name and name not in names[:index]]
+
+
 def resume_command(request: dict[str, object]) -> list[str]:
     agent = dispatch.request_agent(request)
-    command = get_agent(agent).resume_command(request, agent_environment(agent))
-    if agent == "agy":
-        # Each way a prompt may name Reins: the canonical launcher, the one on PATH that prompts print, plain.
-        names = [install_record.launcher(), shutil.which("reins"), "reins"]
-        commands = [name for index, name in enumerate(names) if name and name not in names[:index]]
-        command[-2:-2] = ["--settings", agy_session.resume_settings(commands, os.environ)]
-    return command
+    return get_agent(agent).resume_command(request, agent_environment(agent))
 
 
 def resume_cwd(request: dict[str, object]) -> str:
@@ -482,9 +477,9 @@ def waits_for_open_window(root: Path, request: dict[str, object], request_id: st
         return False
     environment = resume_environment.merged(os.environ, resume_environment.load(root, request_id))
     if agent == "agy":
-        # A second agy writer on an open conversation would race its window; the window's own
-        # `reins wait` delivers, and the daemon resumes once nothing has it open.
-        return agy_session.window_open(target["session"], environment)
+        # A standalone agy window owns the conversation exclusively; only conversations hosted by the shared
+        # `agy server` can receive callbacks live without `reins wait`.
+        return agy_server.standalone_window_open(target["session"], environment)
     if look_again:
         claude_moves.sync(root, environment, wait=True)
     return (claude_session.open_window(target["session"], environment) is not None
@@ -913,17 +908,16 @@ def delivery_worker_main() -> int:
                     # The daemon's own environment, which may come from an agent's shell: no credentials.
                     resume_env = AGENTS.without_secrets(os.environ)
                 target_key = callback_target_key(request) if isinstance(request, dict) else None
-                if target_key is not None and dispatch.request_agent(request) in ("claude", "agy"):
+                base_resume_env = resume_env
+                if target_key is not None and dispatch.request_agent(request) == "claude":
                     # This worker holds the session's target lock for the whole resume;
-                    # a `reins wait` inside the resume must still reach its own session.
+                    # a `reins wait` inside a headless Claude resume must still reach its own session.
                     resume_env = dict(os.environ if resume_env is None else resume_env)
                     resume_env[claude_session.RESUMED_TARGET_ENV] = target_key
                 # A Codex thread whose original process is still running refuses a
                 # second writer before any turn starts; that means busy, not failed.
                 codex_resume = pi_delivery is None and isinstance(request, dict) and dispatch.request_agent(request) == "codex"
-                # agy reads the prompt as one stream-json message and answers in stream-json,
-                # which carries the model's output; only its exit status and stderr are kept.
-                agy_resume = pi_delivery is None and isinstance(request, dict) and dispatch.request_agent(request) == "agy"
+                agy_delivery = pi_delivery is None and isinstance(request, dict) and dispatch.request_agent(request) == "agy"
 
                 def start_resume(extra: tuple[str, ...], stdout: object) -> subprocess.Popen[str]:
                     return subprocess.Popen(
@@ -966,37 +960,80 @@ def delivery_worker_main() -> int:
                                 queue_handover_note(Path(str(payload["queue_dir"])), request, handed)
                     if stream_code is not None:
                         result = {"returncode": stream_code}
-                    elif agy_resume and not agy_session.conversation_exists(
-                            str(request["target"]["session"]), resume_env or os.environ):
-                        # agy would start a new conversation for an id it does not know and run the
-                        # callback there; a retry would start another each time.
-                        error = (f"Antigravity has no conversation {request['target']['session']} "
-                                 f"in {agy_session.app_data_dir(resume_env or os.environ)}; no resume was started")
-                        print(f"reins: callback blocked: {error}", file=sys.stderr, flush=True)
-                        result = {"returncode": 126, "delivery_state": "blocked", "error": error}
+                    elif agy_delivery:
+                        agy_env = agy_session.with_resolved_executable(base_resume_env or os.environ, which=shutil.which)
+                        agy_session_id = str(request["target"]["session"])
+                        if not agy_session.conversation_exists(agy_session_id, agy_env):
+                            # agy would start a new conversation for an id it does not know and run the
+                            # callback there; a retry would start another each time.
+                            error = (f"Antigravity has no conversation {agy_session_id} "
+                                     f"in {agy_session.app_data_dir(agy_env)}; no delivery was started")
+                            print(f"reins: callback blocked: {error}", file=sys.stderr, flush=True)
+                            result = {"returncode": 126, "delivery_state": "blocked", "error": error}
+                        else:
+                            open_now = agy_session.window_open(agy_session_id, agy_env)
+                            hosted_open = open_now and agy_server.conversation_hosted_by_server(
+                                agy_session_id, agy_env, open_now=True
+                            )
+                            if open_now and not hosted_open:
+                                raise _WindowOpened()
+                            if not hosted_open:
+                                if agy_server.ensure_server(agy_env) is None:
+                                    error = ("Antigravity shared server (`agy server`) is unavailable; "
+                                             "upgrade to agy >= 1.6 and run `agy server start`")
+                                    print(f"reins: callback blocked: {error}", file=sys.stderr, flush=True)
+                                    result = {"returncode": 126, "delivery_state": "blocked", "error": error}
+                                else:
+                                    # Single-probe TOCTOU re-check after ensure_server() finishes.
+                                    post_open = agy_session.window_open(agy_session_id, agy_env)
+                                    if post_open and not agy_server.conversation_hosted_by_server(
+                                            agy_session_id, agy_env, open_now=True):
+                                        raise _WindowOpened()
+                                    hosted_open = post_open
+                                    result = None
+                            else:
+                                result = None
+                            if result is None:
+                                add_dirs = [str(request[key]) for key in ("queue_dir", "link_dir")
+                                            if isinstance(request.get(key), str) and request[key]]
+                                ack_path = Path(str(payload["ack_path"]))
+                                canceled_path = Path(str(payload["canceled_path"]))
+                                try:
+                                    result = agy_server.deliver(
+                                        agy_session_id,
+                                        prompt,
+                                        cwd=str(payload["cwd"]),
+                                        queue_dir=Path(str(payload["queue_dir"])),
+                                        request_id=str(request.get("id") or "agy"),
+                                        environment=agy_env,
+                                        add_dirs=add_dirs,
+                                        reins_commands=_agy_reins_commands(),
+                                        timeout=timeout,
+                                        handled=lambda: ack_path.exists() or canceled_path.exists(),
+                                        canceled=canceled_path.exists,
+                                    )
+                                except agy_server.ServerDeliveryBlocked as exc:
+                                    print(f"reins: callback blocked: {exc}", file=sys.stderr, flush=True)
+                                    result = {"returncode": 126, "delivery_state": "blocked", "error": str(exc)}
                     else:
-                        process = start_resume((), subprocess.DEVNULL if agy_resume else sys.stderr)
+                        process = start_resume((), sys.stderr)
                         if pi_delivery is not None:
                             pi_delivery.monitor_owner(process)
-                        if agy_resume:
-                            result = run_agy_resume(
-                                process, agy_adapter.resume_input(prompt), timeout,
-                                lambda: (Path(str(payload["ack_path"])).exists()
-                                         or Path(str(payload["canceled_path"])).exists()))
-                        else:
-                            _, errors = process.communicate(input=prompt, timeout=timeout)
-                            if errors:
-                                sys.stderr.write(errors)
-                            result = {"returncode": int(process.returncode)}
-                            if codex_resume and process.returncode != 0 and CODEX_ACTIVE_WRITER in (errors or ""):
-                                result = {"returncode": 123, "delivery_state": "waiting_for_idle"}
+                        _, errors = process.communicate(input=prompt, timeout=timeout)
+                        if errors:
+                            sys.stderr.write(errors)
+                        result = {"returncode": int(process.returncode)}
+                        if codex_resume and process.returncode != 0 and CODEX_ACTIVE_WRITER in (errors or ""):
+                            result = {"returncode": 123, "delivery_state": "waiting_for_idle"}
                 except _WindowOpened:
                     result = {"returncode": 123, "delivery_state": "waiting_for_window"}
                 except claude_stream.Stalled:
-                    terminate_process_group(process)
+                    if process is not None:
+                        terminate_process_group(process)
                     result = {"returncode": 124, "stalled": True}
                 except subprocess.TimeoutExpired:
-                    terminate_process_group(process)
+                    if process is not None:
+                        terminate_process_group(process)
                     result = {"returncode": 124, "timed_out": True}
                 if pi_delivery is not None:
                     if Path(str(payload["ack_path"])).exists() or Path(str(payload["canceled_path"])).exists():
@@ -1041,38 +1078,11 @@ def delivery_worker_main() -> int:
     return 0
 
 
-def run_agy_resume(process: subprocess.Popen[str], message: str, timeout: float | None,
-                   handled: Callable[[], bool], *, grace: float = AGY_AFTER_ACK_SECONDS, poll: float = 1.0,
-                   now: Callable[[], float] = time.monotonic) -> dict[str, object]:
-    """Hand ``agy -p`` its message and wait for it, at most ``grace`` seconds after ``handled()`` turns true.
-
-    Raises subprocess.TimeoutExpired past ``timeout`` (None: no limit), as ``communicate`` would.
-    """
-    started = now()
-    handled_at: float | None = None
-    pending: str | None = message  # communicate keeps writing what is left; it takes the input only once.
-    while True:
-        try:
-            process.communicate(input=pending, timeout=poll)
-            return {"returncode": int(process.returncode)}
-        except subprocess.TimeoutExpired:
-            pending = None
-        if timeout and now() - started >= timeout:
-            raise subprocess.TimeoutExpired(process.args, timeout)
-        if handled_at is None and handled():
-            handled_at = now()
-        if handled_at is not None and now() - handled_at >= grace:
-            print(f"reins: the Antigravity resume was still running {grace:g} s after its ACK, most likely kept "
-                  "alive by a background command; ending it so the session is free again", file=sys.stderr, flush=True)
-            terminate_process_group(process)
-            return {"returncode": 0, "ended_after_ack": True}
-
-
 def delivery_worker_command() -> list[str]:
     return worker_command("_delivery-worker")
 
 
-def finish_delivery_worker(process: subprocess.Popen[str]) -> int:
+def finish_delivery_worker_result(process: subprocess.Popen[str]) -> tuple[int, str | None]:
     process.wait()
     output = ""
     if process.stdout is not None:
@@ -1085,8 +1095,14 @@ def finish_delivery_worker(process: subprocess.Popen[str]) -> int:
             continue
         returncode = payload.get("returncode") if isinstance(payload, dict) else None
         if isinstance(returncode, int):
-            return returncode
-    return process.returncode if process.returncode != 0 else 127
+            error = payload.get("error") if isinstance(payload.get("error"), str) else None
+            return returncode, error
+    return (process.returncode if process.returncode != 0 else 127), None
+
+
+def finish_delivery_worker(process: subprocess.Popen[str]) -> int:
+    returncode, _ = finish_delivery_worker_result(process)
+    return returncode
 
 
 def stop_resume_process(process: subprocess.Popen[str]) -> None:
@@ -1204,17 +1220,19 @@ def run_resume_until_exit_or_ack(
                             request_id=request_id,
                         )
                 else:
-                    child_returncode = finish_delivery_worker(process)
-                    return subprocess.CompletedProcess(command, child_returncode), acked, False
+                    child_returncode, child_error = finish_delivery_worker_result(process)
+                    return subprocess.CompletedProcess(command, child_returncode, stderr=child_error or ""), acked, False
                 result = subprocess.CompletedProcess(command, returncode if returncode is not None else 0) if acked else None
                 return result, acked, returncode is None
             if returncode is not None:
-                child_returncode = finish_delivery_worker(process)
+                child_returncode, child_error = finish_delivery_worker_result(process)
                 acked = layout.ack_path(root, request_id).exists()
-                if (not acked and child_returncode not in (pi_channel.PUBLISHED_RETURN_CODE, native_queue.PUBLISHED_RETURN_CODE)
+                if (not acked and child_returncode not in (pi_channel.PUBLISHED_RETURN_CODE,
+                                                           native_queue.PUBLISHED_RETURN_CODE,
+                                                           agy_server.PUBLISHED_RETURN_CODE)
                         and not queue_store.is_canceled(root, request_id) and desktop_submission_pending(root, request)):
                     child_returncode = 125
-                return subprocess.CompletedProcess(command, child_returncode), acked, False
+                return subprocess.CompletedProcess(command, child_returncode, stderr=child_error or ""), acked, False
             if deadline is not None and time.monotonic() >= deadline:
                 stop_resume_process(process)
                 acked = layout.ack_path(root, request_id).exists()
@@ -1324,6 +1342,15 @@ def process_selected(root: Path, args: argparse.Namespace, path: Path) -> bool:
             return True
         if result is None:
             return True
+        if result.returncode == agy_server.PUBLISHED_RETURN_CODE and not acked:
+            request["attempts"] = max(0, attempts - 1)
+            request["delivery_state"] = "queued_awaiting_ack"
+            request.setdefault("live_delivered_at", time.time())
+            request["last_deferred_reason"] = agy_server.PUBLISHED_REASON
+            if running.exists() and not queue_store.is_canceled(root, request_id):
+                queue_store.write_request(running, request)
+                queue_store.move_request(running, root / "pending")
+            return True
         if result.returncode == native_queue.PUBLISHED_RETURN_CODE and not acked:
             request["attempts"] = max(0, attempts - 1)
             request["delivery_state"] = "queued_awaiting_ack"
@@ -1363,8 +1390,11 @@ def process_selected(root: Path, args: argparse.Namespace, path: Path) -> bool:
             )
         if result.returncode == 126 and not acked:
             request["delivery_state"] = "blocked"
+            detail = (result.stderr or "").strip() if isinstance(result.stderr, str) else ""
             if request.get("callback_mode") == "desktop":
                 request["last_error"] = "callback transport blocked; move it to the native queue with " + app_server.desktop_route_repair(request)
+            elif detail:
+                request["last_error"] = f"{detail}; once resolved, use reins retry --id {request_id}"
             else:
                 request["last_error"] = "callback transport blocked; repair the original session connection, then use reins retry --id " + request_id
         if result.returncode == 125 and not acked and pi_resume_reached_session(request, request_id):

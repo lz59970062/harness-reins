@@ -26,6 +26,7 @@ from ...core import sessions
 from ...core.messages import Refused, validate_name
 from ...core.sessions import SessionView
 from ...engine import claude_background, team
+from ...harness.agy import server as agy_server
 from ...harness.agy import session as agy_session
 from ...harness.agy import sessions as agy_sessions
 from ...harness.claude import agents as claude_agents
@@ -232,8 +233,8 @@ class Zellij:
 # Harnesses whose sessions open in a Reins pane. DeepSeek Harness has no terminal interface.
 PANE_AGENTS = ("claude", "codex", "pi", "agy")
 NEW_AGENTS = PANE_AGENTS
-# Harnesses whose new sessions can take a Reins name at once (a Codex thread exists after its first message).
-NAMED_AT_START = ("claude", "pi")
+# Harnesses whose new sessions prompt for a Reins name at start (agy registers its name once the first prompt creates the conversation).
+NAMED_AT_START = ("claude", "pi", "agy")
 # How long a collaborator's agy pane is given to create its conversation (it starts on its brief at once).
 AGY_LIST_SECONDS = 15.0
 CODEX_LIST_SECONDS = 30.0  # How long a collaborator waits for Codex to list its new thread.
@@ -447,8 +448,8 @@ class LiveBackend:
         self._remembered: dict[str, SessionView] = {}  # Sessions only Reins knows of (DeepSeek Harness).
         # New Codex windows whose thread is not listed yet (Codex lists it after its first turn): pane, cwd, when.
         self._codex_new: list[tuple[str, str, float]] = []
-        # New agy panes whose conversation agy creates on their first prompt: (pane, cwd, ids before it, since).
-        self._agy_new: list[tuple[str, str, frozenset[str], float]] = []
+        # New agy panes whose conversation agy creates on their first prompt: (pane, cwd, ids before it, since, name).
+        self._agy_new: list[tuple[str, str, frozenset[str], float, str]] = []
 
     # Reads.
 
@@ -491,20 +492,9 @@ class LiveBackend:
 
     def _agy_views(self) -> list[SessionView]:
         try:
-            return [self._headless_agy(view) for view in agy_sessions.session_views(self.environment)]
+            return agy_sessions.session_views(self.environment)
         except (OSError, ValueError):
             return []
-
-    def _headless_agy(self, view: SessionView) -> SessionView:
-        """An agy conversation the daemon is resuming headless: its presence lock is held, and so is the
-        Reins target lock its delivery worker keeps for the whole turn. It must not be opened beside that."""
-        if view.state != sessions.FOREIGN:
-            return view
-        from ...engine import delivery as delivery_engine
-        request = {"agent": "agy", "target": {"kind": "session", "session": view.session}}
-        if delivery_engine.target_lock_is_held(request):
-            return replace(view, state=sessions.HEADLESS, host=sessions.HOST_HEADLESS)
-        return view
 
     def _views(self, panes: Optional[list] = None) -> list[SessionView]:
         views = [*claude_agents.session_views(self.environment, run=self.run), *self._codex_views(), *self._pi_views(),
@@ -551,7 +541,8 @@ class LiveBackend:
         self._codex_new = waiting
 
     def _adopt_agy_windows(self, panes: list) -> None:
-        """Name a new agy window after its conversation once agy has created it, on the first prompt.
+        """Name a new agy window after its conversation once agy has created it, on the first prompt, and
+        register any Reins address chosen when the pane was created.
 
         Until then the pane keeps its `agy new` name; a conversation is taken only as the one new conversation
         in that directory held open by a process, never guessed from the directory and time alone.
@@ -561,19 +552,26 @@ class LiveBackend:
         open_panes = {f"terminal_{pane.get('id')}": pane for pane in panes if not pane.get("exited")}
         handles = attached_handles(panes)
         waiting = []
-        for pane, cwd, before, since in self._agy_new:
+        for pane, cwd, before, since, address in self._agy_new:
             if pane not in open_panes or self.now() - since >= 3600:
                 continue
             conversation = agy_sessions.started_in(cwd, set(before), self.environment)
             if conversation is None or ("agy", agy_sessions.handle(conversation)) in handles:
-                waiting.append((pane, cwd, before, since))
+                waiting.append((pane, cwd, before, since, address))
                 continue
-            name = pane_name(agy_sessions.handle(conversation), short_id(conversation), agent="agy")
+            registered = None
+            if address:
+                existing = link.load_session(self.root, address)
+                if existing is not None and existing.get("session") == conversation:
+                    registered = address
+                elif self._register(address, "agy", conversation, cwd).ok:
+                    registered = address
+            name = pane_name(agy_sessions.handle(conversation), short_id(conversation), registered, agent="agy")
             if self.zellij is not None:
                 try:
                     self.zellij.rename(pane, name)
                 except (RuntimeError, OSError):
-                    waiting.append((pane, cwd, before, since))
+                    waiting.append((pane, cwd, before, since, address))
                     continue
             open_panes[pane]["title"] = name  # So this same pass already shows it as here; _name_panes completes it.
         self._agy_new = waiting
@@ -692,7 +690,7 @@ class LiveBackend:
             return mark_attached(view, handles) if view is not None else None
         if agent == "agy":
             view = agy_sessions.session_view(session, self.environment)
-            return mark_attached(self._headless_agy(view), handles) if view is not None else None
+            return mark_attached(view, handles) if view is not None else None
         views = claude_agents.session_views(self.environment, run=self.run)
         view = next((view for view in views if view.session == session), None)
         if view is None:
@@ -799,6 +797,16 @@ class LiveBackend:
             return ActionResult(False, f"could not start the Codex app-server daemon: {detail}")
         return None
 
+    def _ensure_agy_server(self) -> Optional[ActionResult]:
+        """Antigravity windows opened here go through the shared local CLI server; start it when not running."""
+        if agy_session.discover_executable(self.environment) is None:
+            return ActionResult(False, "Antigravity (agy) was not found on PATH (or set REINS_AGY_BIN)")
+        if not agy_server.supports_server(self.environment, run=self.run):
+            return ActionResult(False, "Antigravity CLI >= 1.6 with `agy server` is required; run `agy update`")
+        if agy_server.ensure_server(self.environment, run=self.run) is None:
+            return ActionResult(False, "could not start the Antigravity shared server (`agy server start`)")
+        return None
+
     def open_session(self, session: str, direction: str = BELOW) -> ActionResult:
         view = self._view(session)
         if view is None:
@@ -825,14 +833,15 @@ class LiveBackend:
                                    lambda: pi_sessions.open_command(session, view.cwd or ""), direction, address,
                                    view.cwd)
         if view.agent == "agy":
-            if agy_session.discover_executable(self.environment) is None:
-                return ActionResult(False, "Antigravity (agy) was not found on PATH (or set REINS_AGY_BIN)")
+            refused = self._ensure_agy_server()
+            if refused is not None:
+                return refused
             if not agy_session.conversation_exists(session, self.environment):
                 # agy would start a new conversation in its place.
                 return ActionResult(False, f"Antigravity has no conversation {short_id(session)} any more")
             return self._open_pane("agy", view.handle or agy_sessions.handle(session), title,
-                                   lambda: agy_sessions.open_command(session, self.environment), direction, address,
-                                   view.cwd)
+                                   lambda: agy_sessions.open_command(session, self.environment),
+                                   direction, address, view.cwd)
         try:
             if view.state == sessions.CLOSED:
                 if not view.cwd:
@@ -874,13 +883,13 @@ class LiveBackend:
                 holder = link.load_session(self.root, name)
             except Refused as exc:
                 return ActionResult(False, str(exc))
-            if holder is not None:
+            if holder is not None or any(pending_name == name for *_rest, pending_name in self._agy_new):
                 return ActionResult(False, f"@{name} already names another session; choose another name")
         try:
             if agent == "codex":
                 return self._new_codex(directory)
             if agent == "agy":
-                return self._new_agy(directory, f"new in {os.path.basename(directory) or directory}")
+                return self._new_agy(directory, f"new in {os.path.basename(directory) or directory}", name)
             if agent == "pi":
                 session = pi_channel.create_session(directory)
                 if name:
@@ -1047,8 +1056,8 @@ class LiveBackend:
             return ActionResult(False, f"started @{mate}, but could not make @{name} its coordinator: {exc}")
         if "could not tell" in told:
             return ActionResult(False, f"started @{mate}; {told}")
-        if partner_agent in ("dsh", "agy"):
-            # The notice starts nothing: these sessions read messages while their `reins wait` runs.
+        if partner_agent == "dsh":
+            # The notice starts nothing: DSH reads messages while its `reins wait` runs.
             return ActionResult(True, f"started @{mate}; @{name} reads how to reach it while its `reins wait` runs")
         where = " in the background (`reins tui` lists it)" if self.zellij is None else ""
         return ActionResult(True, f"started @{mate}{where} to work for @{name}, and told @{name} how to reach it")
@@ -1128,28 +1137,32 @@ class LiveBackend:
             return ActionResult(False, f"could not name the new Codex thread {mate}: {named.message}")
         return ActionResult(True, f"opened @{mate}")
 
-    def _new_agy(self, directory: str, title: str) -> ActionResult:
-        """A new agy conversation in a pane. agy creates the conversation on its first prompt, so the pane is
-        named after it later (_adopt_agy_windows), and the session is named from its menu, as for Codex."""
+    def _new_agy(self, directory: str, title: str, name: str = "") -> ActionResult:
+        """A new agy conversation in a pane on the shared server. agy creates the conversation on its first
+        prompt, so the pane is adopted (and ``name`` registered) in _adopt_agy_windows once it appears."""
         if self.zellij is None:
             return ActionResult(False, "not inside the Reins Zellij session")
-        if agy_session.discover_executable(self.environment) is None:
-            return ActionResult(False, "Antigravity (agy) was not found on PATH (or set REINS_AGY_BIN)")
+        refused = self._ensure_agy_server()
+        if refused is not None:
+            return refused
         before = frozenset(agy_sessions.conversation_ids(self.environment))
         since = self.now()
+        pane_title = f"agy new @{name}" if name else f"agy new {os.path.basename(directory) or directory}"
         pane = place(self.zellij, self._pane(agy_sessions.new_command(self.environment)),
-                     name=f"agy new {os.path.basename(directory) or directory}", close_on_exit=True, cwd=directory,
-                     keep_name=True)
+                     name=pane_title, close_on_exit=True, cwd=directory, keep_name=True)
         if pane.startswith("terminal_"):
-            self._agy_new.append((pane, directory, before, since))
+            self._agy_new.append((pane, directory, before, since, name))
+        if name:
+            return ActionResult(True, f"opened @{name} in {directory}; it is registered after its first prompt")
         return ActionResult(True, f"opened {title}")
 
     def _start_agy_mate(self, directory: str, mate: str, title: str, prompt: str, direction: str) -> ActionResult:
-        """A collaborator in agy, started on its brief, so agy creates its conversation at once; it is found
-        as the one new conversation in this directory held open by a process, then named ``mate``."""
+        """A collaborator in agy on the shared server, started on its brief so agy creates its conversation
+        at once; it is found as the one new conversation in this directory held open by the server, then named."""
         assert self.zellij is not None  # _start_mate checked
-        if agy_session.discover_executable(self.environment) is None:
-            return ActionResult(False, "Antigravity (agy) was not found on PATH (or set REINS_AGY_BIN)")
+        refused = self._ensure_agy_server()
+        if refused is not None:
+            return refused
         before = agy_sessions.conversation_ids(self.environment)
         pane = place(self.zellij, self._pane(agy_sessions.new_command(self.environment, prompt)),
                      name=f"agy new {mate}", close_on_exit=True, direction=direction, cwd=directory, keep_name=True)
@@ -1210,6 +1223,9 @@ class LiveBackend:
             return ActionResult(False, "Codex unloads an idle thread by itself; close its pane with Alt+x")
         if agent == "pi":
             return ActionResult(False, "a Pi session runs in its pane; close the pane (Alt+x) to stop it")
+        if agent == "agy":
+            return ActionResult(False, "an Antigravity session stays on the shared agy server; close its pane "
+                                       "with Alt+x (or run `agy server stop` to stop the shared server)")
         view = self._view(session)
         if view is None or view.state not in (sessions.ATTACHED, sessions.RUNNING) or not view.handle:
             return ActionResult(False, "only a background session that is running can be stopped here")

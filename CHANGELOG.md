@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.16.3 — 2026-12-21
+
+- **Antigravity (`agy >= 1.6`) delivers directly through the shared local CLI server — no more `reins wait`.**
+  Callbacks and messages now go straight into the live conversation via `agy server` / `agy --server` (with
+  payloads staged in private `0o600` files under `<queue>/agy-prompts/` so secrets never appear on process
+  command lines). Open `agy --server` windows update live and queue busy turns cleanly; closed conversations
+  run on `agy server` so you can attach anytime from `reins tui` or `agy --server`. Standalone headless `agy -p`
+  fallbacks and `reins wait` for Antigravity are removed; conversations opened in an external standalone
+  `--no-server` window stay protected from concurrent writes until they close or reconnect via `agy --server`.
+- **Upgrading:** run `reins setup --force` once, so the Antigravity skill stops telling agents to run
+  `reins wait`. Antigravity callbacks are not supported on Windows in this release.
+- **`reins setup` installs the Antigravity skill by default.** `--with-agy` is removed; plain `reins setup` now
+  installs Codex, Claude Code and Antigravity skills together.
+
 ## 0.16.2 — 2026-12-18
 
 - **Each session speaks through its own bot in the group.** A machine may now have several of its bots in one

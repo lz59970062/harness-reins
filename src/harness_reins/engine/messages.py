@@ -23,6 +23,7 @@ from ..core import capabilities, envelope, ids, linkwire, messages as rules, rec
 from ..harness import get_agent
 from ..harness.base import (DEFAULT_APPROVALS_REVIEWER, DEFAULT_APPROVAL_POLICY, DEFAULT_CLAUDE_PERMISSION_MODE,
                             DEFAULT_SANDBOX_MODE)
+from ..harness.agy import server as agy_server
 from ..harness.agy import session as agy_session
 from ..harness.claude import session as claude_session
 from ..harness.claude.adapter import CLAUDE_PERMISSION_MODE_ENV
@@ -159,13 +160,15 @@ def arrival(record: Mapping[str, object]) -> str:
     probe = {"agent": harness, "target": targets.session(session), **dict(record.get("route") or {})}
     if harness == "codex":
         return "codex-queue"
+    if harness == "agy":
+        if agy_server.conversation_hosted_by_server(session, os.environ):
+            return "live"
+        return "window" if agy_session.window_open(session, os.environ) else "resume"
     if claude_session.live_wait_agent(harness) is not None:
         if claude_session.live_watcher_is_held(probe):
             return "live"
         if _live_only(str(harness)):
             return "inbox"
-        if harness == "agy":
-            return "window" if agy_session.window_open(session, os.environ) else "resume"
         return "window" if claude_session.open_window(session, os.environ) is not None else "resume"
     return "live" if pi_channel.live_mailbox_open(probe) else "resume" if _managed_pi(record) else "inbox"
 

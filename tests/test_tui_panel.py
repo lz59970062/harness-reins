@@ -775,6 +775,24 @@ class ReinsPanelTests(unittest.IsolatedAsyncioTestCase):
             await settle(app, pilot)
             self.assertIn(("new", "claude", "/home/u/motion", ""), backend.calls)
 
+    async def test_a_new_agy_session_prompts_for_a_name(self):
+        backend = make_backend()
+        backend.agents = ["agy"]
+        app = make_app(backend)
+        async with app.run_test() as pilot:
+            await settle(app, pilot)
+            select(app, SESSION_A)
+            await pilot.press("n")
+            await settle(app, pilot)
+            # Confirm directory -> should prompt for the Antigravity session name.
+            await pilot.press("enter")
+            await settle(app, pilot)
+            self.assertIsInstance(app.screen, panel.TextPromptScreen)
+            self.assertEqual(app.screen.query_one("#dialog-input", Input).value, "motion-agy")
+            await pilot.press("enter")
+            await settle(app, pilot)
+            self.assertIn(("new", "agy", "/home/u/motion", "motion-agy"), backend.calls)
+
     async def test_a_new_codex_session_is_not_asked_for_a_name(self):
         backend = make_backend()
         backend.agents = ["claude", "codex"]

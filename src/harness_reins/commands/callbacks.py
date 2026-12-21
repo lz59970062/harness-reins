@@ -182,7 +182,10 @@ def status(args: argparse.Namespace) -> int:
         if request.get("delivery_state") == "blocked":
             line += " | callback blocked; saved workload result retained"
         if request.get("delivery_state") == "queued_awaiting_ack":
-            line += " | in the Codex queue; waiting for the thread to ACK"
+            if request.get("agent") == "agy":
+                line += " | delivered to Antigravity shared server; waiting for the conversation to ACK"
+            else:
+                line += " | in the Codex queue; waiting for the thread to ACK"
         if state == "running" and layout.ack_path(root, request_id).exists():
             try:
                 agent = dispatch.agent_display_name(dispatch.request_agent(request))

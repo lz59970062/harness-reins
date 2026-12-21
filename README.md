@@ -8,7 +8,7 @@
 <h3 align="center">Dispatch work to any agent and route the result back to the session that asked.</h3>
 
 <p align="center">
-  <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/release-0.16.2-2a78d6" alt="Release 0.16.2"></a>
+  <a href="./CHANGELOG.md"><img src="https://img.shields.io/badge/release-0.16.3-2a78d6" alt="Release 0.16.3"></a>
   <a href="https://www.npmjs.com/package/harness-reins"><img src="https://img.shields.io/badge/npm-harness--reins-2a78d6" alt="npm harness-reins"></a>
   <img src="https://img.shields.io/badge/python-%E2%89%A53.9-2a78d6" alt="Python ≥ 3.9">
   <img src="https://img.shields.io/badge/platforms-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-2a78d6" alt="Linux, macOS, Windows">
@@ -192,7 +192,7 @@ npm install -g harness-reins
 reins setup --force --enable --now
 #    Using Pi too? Add --with-pi-extension (Pi skill + live-callback extension)
 #    Using DeepSeek Harness too? Add --with-dsh (skill + launcher discovery)
-#    Using Antigravity (agy) too? Add --with-agy (skill)
+#    (Codex, Claude Code and Antigravity skills are installed by default.)
 
 # 3. Check that everything is healthy
 reins --version

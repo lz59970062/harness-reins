@@ -24,7 +24,6 @@ from pathlib import Path
 from typing import NamedTuple, Optional
 
 from .adapter import CLAUDE_BIN_ENV, CLAUDE_THREAD_ID_ENV as SESSION_ENV
-from ..agy.adapter import AGY_CONVERSATION_ENV
 from ..dsh.adapter import DSH_SESSION_ID_ENV
 
 EXECPATH_ENV = "CLAUDE_CODE_EXECPATH"
@@ -231,8 +230,8 @@ HOOK_TIMEOUT_SECONDS = 7 * 86400
 LIVE_WATCHER_DIR_NAME = "live-watchers"
 # Agents that wake a live session when a background ``reins wait`` exits. DSH
 # runs one through its own job system; a DSH callback has no headless fallback.
-LIVE_WAIT_AGENTS = ("claude", "dsh", "agy")
-LIVE_WAIT_TITLES = {"claude": "Claude Code", "dsh": "DeepSeek Harness", "agy": "Antigravity"}
+LIVE_WAIT_AGENTS = ("claude", "dsh")
+LIVE_WAIT_TITLES = {"claude": "Claude Code", "dsh": "DeepSeek Harness"}
 # A channel server (claude_channel.py) holds the same lock under this prefix.
 CHANNEL_WATCHER_PREFIX = "channel-"
 # So does the waiter Claude Code runs from the hook `reins setup` installs.
@@ -267,7 +266,7 @@ def live_wait_agent(agent: object) -> str | None:
 
 
 def session_environment_name(agent: str) -> str:
-    return {"dsh": DSH_SESSION_ID_ENV, "agy": AGY_CONVERSATION_ENV}.get(agent, SESSION_ENV)
+    return DSH_SESSION_ID_ENV if agent == "dsh" else SESSION_ENV
 
 
 def _target_of(request: Mapping[str, object]) -> tuple[str, str] | None:
@@ -797,9 +796,6 @@ def _window_of(agent: str, session: str) -> object:
     """Something true while the window this wait serves is open, for the agents where Reins can see it."""
     if agent == "claude":
         return open_window(session, os.environ)
-    if agent == "agy" and os.name != "nt":
-        from ..agy import session as agy_session
-        return True if agy_session.window_open(session, os.environ) else None
     return None
 
 
@@ -829,9 +825,10 @@ def wait(args: argparse.Namespace) -> int:
         elif args.session:
             agent = "claude"  # Legacy explicit session without a live marker.
     if agent not in LIVE_WAIT_AGENTS:
-        print("reins wait is only for Claude Code, DeepSeek Harness and Antigravity sessions: "
-              "CLAUDE_CODE_SESSION_ID, DSH_SESSION_ID or ANTIGRAVITY_CONVERSATION_ID is unset. "
-              "Other agents receive callbacks from the daemon and should not run it.", file=sys.stderr)
+        print("reins wait is only for Claude Code and DeepSeek Harness sessions: "
+              "CLAUDE_CODE_SESSION_ID or DSH_SESSION_ID is unset. "
+              "Other agents (Codex, Antigravity, Pi) receive callbacks directly and should not run it.",
+              file=sys.stderr)
         return 2
     environment_name = session_environment_name(agent)
     session = args.session or os.environ.get(environment_name, "").strip()
@@ -873,9 +870,7 @@ def wait(args: argparse.Namespace) -> int:
                     expect_live_waiter(session, live_wait_grace(os.environ), agent=agent)
                 print("\n\n".join(prompts), flush=True)
                 return 0
-            # A headless agy run waits for its background commands before it exits, and the daemon
-            # resumes the conversation only once nothing has it open: a wait there would hold both.
-            if resumed and (not args.task or agent == "agy"):
+            if resumed and not args.task:
                 print("reins wait: this headless resume ends with its turn; the next callback or message resumes "
                       "the session again", file=sys.stderr)
                 return 0

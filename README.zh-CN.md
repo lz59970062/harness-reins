@@ -123,7 +123,7 @@ npm install -g harness-reins
 # 2. 设为本机唯一的 Reins，安装 Codex 和 Claude Code 的 skill，启动协调服务
 reins setup --force --enable --now
 #    同时使用 Pi？加上 --with-pi-extension
-#    同时使用 Antigravity（agy）？加上 --with-agy
+#    （默认已自动安装 Codex、Claude Code 和 Antigravity 的技能。）
 
 # 3. 检查
 reins --version

@@ -1,17 +1,15 @@
 """Google Antigravity CLI (agy) argument construction and session routing.
 
-An Antigravity conversation is a callback parent. While a window (or any agy
-process) has the conversation open, a background ``reins wait`` in it receives
-the callback, and agy wakes the agent when that command exits. Once nothing has
-it open, the daemon appends a turn headless with ``agy --resume ID -p``. Reins
-never resumes a conversation another agy process has open: the daemon checks
-the presence lock agy holds for it (see ``session.window_open``).
+An Antigravity conversation is a callback parent hosted on Antigravity's shared
+local CLI server (`agy server` / `--server`, agy 1.6+). Reins delivers callbacks
+and messages directly through the shared server without `reins wait` or headless
+`agy -p` fallbacks. If a conversation is open in an external standalone
+`--no-server` window, Reins never writes concurrently and waits for it to close
+or reconnect via `agy --server` (see ``server.standalone_window_open``).
 """
 
 from __future__ import annotations
 
-import json
-import os
 from collections.abc import Mapping
 from typing import Literal
 
@@ -46,15 +44,6 @@ AGY_SESSION_ENV_NAMES = (
 )
 
 
-def resume_input(prompt: str) -> str:
-    """The callback prompt as the one stream-json message ``agy -p`` reads from stdin.
-
-    Text print mode takes its prompt only from the command line, which would
-    put the whole callback in the process list and hit argument limits.
-    """
-    return json.dumps({"event": "user", "message": {"content": prompt}}, ensure_ascii=False) + "\n"
-
-
 class AgyAdapter:
     name = "agy"
     display_name = "Antigravity"
@@ -76,9 +65,7 @@ class AgyAdapter:
 
     @property
     def callback_delivery(self) -> Literal["resume", "live"]:
-        # The presence lock that keeps the daemon from resuming beside an open
-        # window is checked with flock, which exists only on Linux and macOS.
-        return "live" if os.name == "nt" else "resume"
+        return "resume"
 
     def matches_environment(self, environment: Mapping[str, str]) -> bool:
         if environment.get(AGY_CONVERSATION_ENV, "").strip():
@@ -91,13 +78,11 @@ class AgyAdapter:
     def resume_command(
         self, request: Mapping[str, object], environment: Mapping[str, str]
     ) -> list[str]:
-        # The prompt arrives on stdin as one stream-json message (resume_input);
-        # stream-json input needs stream-json output, which the worker discards.
-        cmd = [self.executable(environment), "--resume", resume_target(request)]
+        # Actual delivery runs through `agy_server.deliver()`; this command reflects the shared-server target.
+        cmd = [self.executable(environment), "--server", "--resume", resume_target(request)]
         for key in ("queue_dir", "link_dir"):
             if isinstance(request.get(key), str) and request[key]:
                 cmd.extend(["--add-dir", request[key]])
-        cmd.extend(["--input-format", "stream-json", "--output-format", "stream-json", "--print", ""])
         return cmd
 
     def child_command(

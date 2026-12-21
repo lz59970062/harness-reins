@@ -66,8 +66,8 @@ _PROCESS_STATES = (sessions.ATTACHED, sessions.RUNNING, sessions.FOREIGN, sessio
 
 
 AGENT_NAMES = AGENT_TITLES
-# Harnesses a new session can be named in at once; a Codex thread exists only after its first message.
-NAMED_AT_START = ("claude", "pi")
+# Harnesses that prompt for a Reins name at creation; agy registers the name as soon as its first prompt creates the conversation.
+NAMED_AT_START = ("claude", "pi", "agy")
 COPY_ID_LABELS = {"claude": "Claude session id", "codex": "Codex thread id", "pi": "Pi session file",
                   "dsh": "DeepSeek Harness session id", "agy": "Antigravity conversation id"}
 
@@ -1016,7 +1016,7 @@ class ReinsPanel(App[None]):
             return
         if not agents:
             self._show_failure("new session" if partner is None else "collaborator",
-                               "no Claude Code, Codex or Pi found on PATH")
+                               "no Claude Code, Codex, Pi or Antigravity found on PATH")
         elif len(agents) == 1:
             self._ask_new_directory(agents[0], initial, partner)
         else:

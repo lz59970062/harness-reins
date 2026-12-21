@@ -20,6 +20,7 @@ from urllib.parse import unquote, urlparse
 
 from ...core import sessions
 from ...core.sessions import SessionView
+from . import server as agy_server
 from . import session as agy_session
 
 LIST_LIMIT = 100
@@ -88,21 +89,44 @@ def summaries(environment: Mapping[str, str], limit: int = LIST_LIMIT) -> list[d
     return found
 
 
-def _view(row: Mapping[str, object], environment: Mapping[str, str]) -> SessionView:
+def _view(row: Mapping[str, object], environment: Mapping[str, str], *,
+          server_status: Optional[agy_server.ServerStatus] = None) -> SessionView:
     conversation = str(row["id"])
     open_now = agy_session.window_open(conversation, environment)
+    hosted = open_now and agy_server.conversation_hosted_by_server(
+        conversation, environment, status=server_status, open_now=True
+    )
     cwd = row.get("cwd") if isinstance(row.get("cwd"), str) else None
+    state = sessions.RUNNING if hosted else sessions.FOREIGN if open_now else sessions.CLOSED
+    host = agy_server.HOST_SERVER if hosted else sessions.HOST_TERMINAL if open_now else None
     return SessionView(agent="agy", session=conversation,
-                       state=sessions.FOREIGN if open_now else sessions.CLOSED,
-                       host=sessions.HOST_TERMINAL if open_now else None,
+                       state=state,
+                       host=host,
                        name=str(row.get("title") or "") or None, cwd=cwd, handle=handle(conversation),
                        started_at=row.get("modified") if isinstance(row.get("modified"), float) else None)
 
 
 def session_views(environment: Mapping[str, str]) -> list[SessionView]:
-    """The newest conversations. One an agy process holds open shows as open elsewhere; the panel marks the
-    ones in its own panes as attached."""
-    return [_view(row, environment) for row in summaries(environment)]
+    """The newest conversations. One an agy process holds open shows as open elsewhere (or running when hosted
+    on the shared agy server); the panel marks the ones in its own panes as attached."""
+    rows = summaries(environment)
+    open_flags = [agy_session.window_open(str(row["id"]), environment) for row in rows]
+    status = agy_server.server_status(environment) if any(open_flags) else agy_server.ServerStatus(False, None, None, None, 0)
+    views = []
+    for row, open_now in zip(rows, open_flags):
+        conversation = str(row["id"])
+        hosted = open_now and agy_server.conversation_hosted_by_server(
+            conversation, environment, status=status, open_now=True
+        )
+        cwd = row.get("cwd") if isinstance(row.get("cwd"), str) else None
+        state = sessions.RUNNING if hosted else sessions.FOREIGN if open_now else sessions.CLOSED
+        host = agy_server.HOST_SERVER if hosted else sessions.HOST_TERMINAL if open_now else None
+        views.append(SessionView(
+            agent="agy", session=conversation, state=state, host=host,
+            name=str(row.get("title") or "") or None, cwd=cwd, handle=handle(conversation),
+            started_at=row.get("modified") if isinstance(row.get("modified"), float) else None,
+        ))
+    return views
 
 
 def session_view(conversation: str, environment: Mapping[str, str]) -> Optional[SessionView]:
@@ -139,13 +163,13 @@ def started_in(directory: str, before: set[str], environment: Mapping[str, str])
 
 
 def open_command(conversation: str, environment: Mapping[str, str]) -> list[str]:
-    """agy on this conversation in a pane; its process is the conversation's one writer."""
+    """agy on this conversation in a pane, attached to the shared local CLI server."""
     found = agy_session.discover_executable(environment)
-    return [found.path if found is not None else "agy", "--resume", conversation]
+    return [found.path if found is not None else "agy", "--server", "--resume", conversation]
 
 
 def new_command(environment: Mapping[str, str], prompt: Optional[str] = None) -> list[str]:
-    """A new agy conversation in a pane, starting on ``prompt`` when one is given."""
+    """A new agy conversation in a pane on the shared local CLI server, starting on ``prompt`` when given."""
     found = agy_session.discover_executable(environment)
-    command = [found.path if found is not None else "agy"]
+    command = [found.path if found is not None else "agy", "--server"]
     return [*command, "--prompt-interactive", prompt] if prompt else command

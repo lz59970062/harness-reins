@@ -1363,14 +1363,17 @@
 
 
 <h1 id="antigravity">Antigravity<a class="headerlink" href="#antigravity" title="Permanent link">&para;</a></h1>
-<p>Hand a long job off from a Google Antigravity CLI (<code>agy</code>) conversation, end the turn, and the result comes back to
-<strong>the same conversation</strong> when the job finishes. With the window open, the agent wakes up in it; with the window
-closed, Reins picks the conversation up in the background, and the agent still inspects the result, ACKs and moves on.</p>
+<p>Hand a long job off from a Google Antigravity CLI (<code>agy &gt;= 1.6</code>) conversation, end the turn, and the result comes
+back directly to <strong>the same conversation</strong> through Antigravity's shared local CLI server (<code>agy server</code> /
+<code>agy --server</code>). Open windows update live, closed conversations continue on the shared server so you can attach
+anytime via <code>reins tui</code> or <code>agy --server</code>, and <strong>no <code>reins wait</code> is needed</strong>.</p>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>reins<span class="w"> </span>setup<span class="w"> </span>--with-agy<span class="w"> </span>--force<span class="w"> </span>--enable<span class="w"> </span>--now
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>reins<span class="w"> </span>setup<span class="w"> </span>--force<span class="w"> </span>--enable<span class="w"> </span>--now
 </code></pre></div>
-<p><code>--with-agy</code> installs the skill in <code>~/.gemini/config/skills/harness-reins</code>, where every new Antigravity conversation
-sees it. The daemon finds <code>agy</code> on its <code>PATH</code> or at <code>~/.local/bin/agy</code>; set <code>REINS_AGY_BIN</code> for another place. Check:</p>
+<p><code>reins setup</code> installs the Antigravity skill in <code>~/.gemini/config/skills/harness-reins</code> by default (alongside Codex
+and Claude Code — no extra flag needed). The daemon finds <code>agy</code> on its <code>PATH</code> or at <code>~/.local/bin/agy</code>; set
+<code>REINS_AGY_BIN</code> for another place.</p>
+<p>In <code>agy</code>, open <code>/config</code> and set <strong>Shared Server</strong> to <code>auto-start</code> (or open sessions through <code>reins tui</code>). Check:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>reins<span class="w"> </span>doctor<span class="w"> </span>--agent<span class="w"> </span>agy<span class="w"> </span>--session<span class="w"> </span><span class="s2">"</span><span class="nv">$ANTIGRAVITY_CONVERSATION_ID</span><span class="s2">"</span>
 </code></pre></div>
 <h2 id="how-a-callback-reaches-the-conversation">How a callback reaches the conversation<a class="headerlink" href="#how-a-callback-reaches-the-conversation" title="Permanent link">&para;</a></h2>
@@ -1378,9 +1381,7 @@ sees it. The daemon finds <code>agy</code> on its <code>PATH</code> or at <code>
 conversation by itself:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>reins<span class="w"> </span>run<span class="w"> </span>--cwd<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">"</span><span class="w"> </span>--task<span class="w"> </span><span class="s2">"train model"</span><span class="w"> </span>--<span class="w"> </span>python<span class="w"> </span>train.py
 </code></pre></div>
-<p>stderr prints the wait command:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>reins: Antigravity live callback: run as a background command (do not wait for it): reins wait --queue-dir … --task &lt;id&gt;
-</code></pre></div>
+<p>End your turn after submitting — no <code>reins wait</code> is needed:</p>
 <table>
 <thead>
 <tr>
@@ -1390,47 +1391,43 @@ conversation by itself:</p>
 </thead>
 <tbody>
 <tr>
-<td>Open in a window</td>
-<td>The agent sends <code>reins wait</code> to the background (<code>run_command</code> with <code>WaitMsBeforeAsync</code> 500) and ends its turn. The wait exits as soon as the callback is queued, and Antigravity wakes the agent in the same window, idle or not</td>
+<td>Hosted on the shared server (<code>agy --server</code> / <code>reins tui</code>)</td>
+<td>The daemon delivers directly through <code>agy --server --resume &lt;id&gt; --prompt-interactive=...</code> into the same shared conversation. Open windows update live and busy turns queue in order</td>
 </tr>
 <tr>
 <td>Not open anywhere</td>
-<td>The daemon runs <code>agy --resume &lt;id&gt; -p</code> and hands it the callback as one stream-json message, adding a turn. The queue directory is added as a workspace, so the agent can ACK</td>
+<td>The daemon ensures <code>agy server</code> is running and delivers through it so you can open the conversation in <code>reins tui</code> or <code>agy --server</code> at any time</td>
+</tr>
+<tr>
+<td>Open in an external standalone window (<code>--no-server</code>)</td>
+<td>Reins never writes concurrently beside a standalone window; callbacks wait until that window closes or reconnects via <code>agy --server</code></td>
 </tr>
 </tbody>
 </table>
-<p>The daemon <strong>never resumes a conversation that is open</strong>. A window and <code>agy -p</code> both hold an exclusive <code>flock</code> on
-<code>~/.gemini/antigravity-cli/presence/&lt;conversation id&gt;.lock</code>, which the OS releases when the process exits; the daemon
-resumes only while that lock is free, so it never writes to a conversation beside its window.</p>
-<p>Inside a headless resume <code>reins wait</code> returns at once: <code>agy -p</code> waits for its background commands before it exits,
-and the next callback resumes the conversation again after this turn. A background command that never ends would
-keep that run, and with it the conversation, busy for good, so five minutes after the ACK Reins ends a run that is
-still going.</p>
-<p>In an open window, the background <code>reins wait</code> is what lets messages in. If a turn ends on an error (a used-up quota,
-say) before the agent starts the next wait, nothing listens and messages wait until it does; <code>reins send</code> says so to
-the sender. Ask the agent in that window to run <code>reins wait</code> in the background again.</p>
+<p>Delivery payloads are staged in private <code>0o600</code> files under <code>&lt;queue&gt;/agy-prompts/</code> so task and message contents
+never appear on process command lines.</p>
+<p>To prevent forking, the daemon inspects the lock holder of <code>~/.gemini/antigravity-cli/presence/&lt;conversation id&gt;.lock</code>
+and delivers only when the running <code>agy server</code> is the sole holder (or the lock is free).</p>
 <h2 id="messages">Messages<a class="headerlink" href="#messages" title="Permanent link">&para;</a></h2>
-<p>After <code>reins session register NAME</code>, other sessions reach this conversation with <code>reins send NAME</code>. With the window
-open, messages arrive through the background <code>reins wait</code>; when nothing has the conversation open, a message resumes
-it in the background (<code>--wake never</code> keeps it in the inbox instead).</p>
+<p>After <code>reins session register NAME</code>, other sessions reach this conversation with <code>reins send NAME</code>. Conversations on
+<code>agy server</code> receive messages directly (<code>reins session list</code> shows <code>live</code>); closed conversations are delivered via
+<code>agy server</code> (<code>--wake never</code> keeps them in the inbox instead).</p>
 <h2 id="sandbox">Sandbox<a class="headerlink" href="#sandbox" title="Permanent link">&para;</a></h2>
 <p>Antigravity's Auto mode runs commands in a terminal sandbox that hides your home directory, where Reins and its queue
-live. The skill has the agent run Reins commands outside the sandbox from the first attempt.</p>
+live. The skill instructs the agent to run Reins commands outside the sandbox from the first attempt. During
+delivery, Reins passes <code>--settings</code> allow rules for its ACK, reply, send and goal bookkeeping commands while
+preserving your existing <code>settings.json</code> permissions and <code>deny</code> rules.</p>
 <h2 id="verified-and-limits">Verified, and limits<a class="headerlink" href="#verified-and-limits" title="Permanent link">&para;</a></h2>
 <ul>
-<li>Tested on Linux with <code>agy</code> 1.5.18: in an interactive window, submit, end the turn, wake while idle and ACK (no
-  extra wake-ups during a 15-minute job); in an <code>agy -p</code> conversation, the background wait and ACK; after the window
-  closed, a headless resume by the daemon and ACK; two conversations resumed in parallel and one conversation
-  strictly in turn; a headless reply to a message; opening, jumping to and starting panes in <code>reins tui</code>.</li>
-<li>macOS uses the same <code>flock</code> check and has not been tried yet.</li>
-<li>On Windows the presence lock cannot be read, so callbacks arrive only through <code>reins wait</code>, never a headless resume.</li>
-<li><code>reins tui</code> lists Antigravity conversations: open them in a pane, start new ones, message them, start a
-  collaborator.</li>
-<li>Headless agy cannot ask for approval, so for that turn Reins allows its own ACK, reply, send and goal commands,
-  keeping your permission rules; commands that start work, such as <code>reins run</code>, stay denied, and follow-up jobs wait
-  for your window.</li>
-<li>A deleted conversation is never resumed: <code>agy --resume</code> starts a new conversation for an id it does not know, so
-  the callback is marked blocked instead.</li>
+<li>Requires <code>agy &gt;= 1.6</code> (with <code>agy server</code>). Tested on Linux with <code>agy 1.6.1</code>: idle and busy live delivery into open
+  <code>agy --server</code> windows without <code>reins wait</code>, private prompt file staging, automatic unsandboxed <code>reins ack</code>, and
+  clean SIGHUP detach keeping turns running on the server.</li>
+<li>Windows is not supported for <code>agy server</code> delivery yet.</li>
+<li><code>reins tui</code> lists Antigravity conversations and always opens/starts panes via <code>agy --server</code>, allowing live attach
+  even while a callback turn is running.</li>
+<li>Untrusted directories must be trusted once interactively in <code>agy</code>; Reins never auto-confirms workspace trust.</li>
+<li>A deleted conversation is never resumed: <code>agy --resume</code> starts a new conversation for an unknown id, so the
+  callback is marked blocked instead.</li>
 <li>Antigravity does not run as a child agent yet (<code>reins agent agy</code>).</li>
 </ul>
 

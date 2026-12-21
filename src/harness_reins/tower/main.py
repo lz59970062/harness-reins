@@ -263,7 +263,8 @@ def _signal_standalone(pid: int, *, expected_queue: Path | None, sig: int | None
 
 def send_standalone_reload(pid: int, *, expected_queue: Path | None = None) -> bool:
     """Reload only a verified daemon; Linux pins the target before rechecking."""
-    return _signal_standalone(pid, expected_queue=expected_queue, sig=signal.SIGHUP,
+    # Windows has no SIGHUP: there the request file is used, and the signal is never looked up.
+    return _signal_standalone(pid, expected_queue=expected_queue, sig=getattr(signal, "SIGHUP", None),
                               request_filename="daemon-reload.json")
 
 
